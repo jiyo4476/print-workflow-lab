@@ -10,21 +10,41 @@
   const { Backbone, Marionette, _ } = root;
   const PrintLab = (root.PrintLab = root.PrintLab || {});
 
+  PrintLab.APP_TITLE = 'Print Workflow Lab';
+
   PrintLab.ShellView = Marionette.View.extend({
     className: 'shell',
     template: _.template(
       '<header class="shell-header">' +
-        '<h1>Print Workflow Lab</h1>' +
+        '<h1><%- title %></h1>' +
         '<nav class="shell-nav" aria-label="Main">' +
-          '<a href="#jobs">Jobs</a> <a href="#search">Search</a>' +
+          '<a href="#jobs" data-section="jobs">Jobs</a> ' +
+          '<a href="#search" data-section="search">Search</a>' +
         '</nav>' +
         '<div class="shell-health"></div>' +
       '</header>' +
       '<main class="shell-main"></main>'
     ),
+    templateContext: { title: PrintLab.APP_TITLE },
     regions: {
       health: '.shell-health',
       main: '.shell-main',
+    },
+
+    /**
+     * Marks the nav link for {@code section} ('jobs', 'search' or null) as active. It is the
+     * current page only when {@code isPage}; a job's detail is inside Jobs but is not the list.
+     */
+    setSection(section, isPage) {
+      this.el.querySelectorAll('.shell-nav a').forEach((link) => {
+        const active = link.getAttribute('data-section') === section;
+        link.classList.toggle('is-active', active);
+        if (active && isPage) {
+          link.setAttribute('aria-current', 'page');
+        } else {
+          link.removeAttribute('aria-current');
+        }
+      });
     },
   });
 
@@ -44,18 +64,37 @@
       Backbone.history.start();
     },
 
-    showMain(view) {
-      this.shell.showChildView('main', view);
-      // Focus moves to the new page, so keyboard users start at its content. Refreshes don't
-      // come through here, so polling never moves focus.
+    /** The browser tab's title and the active nav link for the page a route shows. */
+    setPage(title, section, isPage) {
+      root.document.title = title ? title + ' · ' + PrintLab.APP_TITLE : PrintLab.APP_TITLE;
+      this.shell.setSection(section, Boolean(isPage));
+    },
+
+    /**
+     * Shows {@code view} in the main region. A route moves focus to the new page
+     * ({@code focus: true}), so keyboard users start at its content. Anything else (a load
+     * finishing, a refresh) leaves focus alone, unless the element that had it was just
+     * replaced: then focus goes to the page instead of being lost.
+     */
+    showMain(view, options) {
       const main = this.shell.el.querySelector('.shell-main');
-      main.setAttribute('tabindex', '-1');
-      main.focus();
+      const active = root.document.activeElement;
+      const focusIsInside = active !== main && main.contains(active);
+      this.shell.showChildView('main', view);
+      if ((options && options.focus) || focusIsInside) {
+        main.setAttribute('tabindex', '-1');
+        main.focus();
+      }
       return view;
     },
 
+    mainView() {
+      return this.shell.getChildView('main');
+    },
+
+    /** A status line while a route's data loads. Routes start here, so it takes focus. */
     loading(message) {
-      return this.showMain(new PrintLab.PlaceholderView({ message }));
+      return this.showMain(new PrintLab.PlaceholderView({ message }), { focus: true });
     },
 
     /** A failure with a Retry button; {@code onRetry} runs when it is pressed. */
@@ -72,30 +111,50 @@
       this.controller = null;
     },
 
+    /**
+     * The jobs list, refreshed every few seconds. Once it is on screen it stays there: a failed
+     * refresh only turns the status line into a "stale" banner with Retry, and the next good
+     * refresh clears it. Only a first load that fails shows the error page.
+     */
     showJobs() {
       this.endFeature();
+      this.setPage('Jobs', 'jobs', true);
       const controller = (this.controller = new PrintLab.JobsController());
+      const status = new Backbone.Model({ updatedAt: null, error: null });
+      const listShown = () => this.mainView() instanceof PrintLab.JobsPageView;
 
       const showList = () => {
-        const list = new PrintLab.JobsListView({
+        const page = new PrintLab.JobsPageView({
           collection: controller.jobs,
+          statusModel: status,
           selectedId: this.selectedJobId,
         });
-        this.listenTo(list, 'job:select', (row) => {
+        this.listenTo(page, 'job:select', (row) => {
           this.selectedJobId = row.model.id;
           this.router.navigate('jobs/' + encodeURIComponent(row.model.id), { trigger: true });
         });
-        this.showMain(list);
+        this.listenTo(page, 'retry', () => {
+          status.set({ error: null });
+          controller.refresh();
+        });
+        this.showMain(page);
       };
 
       this.listenTo(controller, 'loaded', () => {
-        if (!(this.shell.getChildView('main') instanceof PrintLab.JobsListView)) showList();
+        status.set({ updatedAt: controller.lastLoadedAt, error: null });
+        if (!listShown()) showList();
       });
       this.listenTo(controller, 'error', (xhr) => {
-        this.showError(PrintLab.describeFailure('jobs', xhr), () => {
-          this.loading('Loading jobs…');
-          controller.refresh();
-        });
+        const message = PrintLab.describeFailure('jobs', xhr);
+        if (listShown()) {
+          status.set({ error: message });
+        } else if (!(this.mainView() instanceof PrintLab.ErrorView)) {
+          // Polling goes on behind the error page; it isn't redrawn on each failed poll.
+          this.showError(message, () => {
+            this.loading('Loading jobs…');
+            controller.refresh();
+          });
+        }
       });
 
       this.loading('Loading jobs…');
@@ -104,11 +163,12 @@
 
     showJob(id) {
       this.endFeature();
+      this.setPage('Job ' + id, 'jobs', false);
       this.selectedJobId = id;
       const controller = (this.controller = new PrintLab.JobDetailController({ id }));
 
-      this.listenTo(controller, 'loaded', ({ job, documents, steps }) => {
-        this.showMain(new PrintLab.JobDetailView({ model: job, documents, steps }));
+      this.listenTo(controller, 'loaded', ({ job, documents, documentsTotal, steps }) => {
+        this.showMain(new PrintLab.JobDetailView({ model: job, documents, documentsTotal, steps }));
       });
       this.listenTo(controller, 'error', (xhr) => {
         this.showError(PrintLab.describeFailure('job ' + id, xhr), () => {
@@ -131,6 +191,7 @@
       const value = params.get('value') || '';
       const offset = Math.max(0, parseInt(params.get('offset') || '0', 10) || 0);
       const criteria = value ? { property, value, offset } : null;
+      this.setPage(value ? 'Search: ' + value : 'Search', 'search', true);
 
       const controller = (this.controller = new PrintLab.SearchController());
       const page = new PrintLab.SearchPage({ criteria, limit: PrintLab.SEARCH_PAGE_SIZE });
@@ -155,7 +216,7 @@
         page.set({ criteria: failed, error: PrintLab.describeFailure('search results', xhr) });
       });
 
-      this.showMain(view);
+      this.showMain(view, { focus: true });
       if (criteria) controller.search(criteria);
     },
 
@@ -167,12 +228,17 @@
       this.router.navigate('search?' + params.toString(), { trigger: true });
     },
 
-    showStructure(id) {
+    /** {@code query} may name the document's job ({@code job=…}), for the breadcrumb. */
+    showStructure(id, query) {
       this.endFeature();
+      this.setPage('Document ' + id + ' structure', null, false);
+      const jobId = new URLSearchParams(query || '').get('job');
       const controller = (this.controller = new PrintLab.StructureController({ documentId: id }));
 
-      this.listenTo(controller, 'loaded', ({ roots, truncated }) => {
-        this.showMain(new PrintLab.StructurePageView({ documentId: id, roots, truncated }));
+      this.listenTo(controller, 'loaded', ({ roots, truncated, format }) => {
+        this.showMain(new PrintLab.StructurePageView({
+          documentId: id, jobId, format, roots, truncated,
+        }));
       });
       this.listenTo(controller, 'error', (xhr) => {
         this.showError(PrintLab.describeFailure('the structure', xhr), () => {

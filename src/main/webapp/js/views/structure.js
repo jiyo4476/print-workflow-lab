@@ -15,7 +15,8 @@
     template: _.template(
       '<div class="node-line">' +
         '<% if (hasChildren) { %>' +
-        '<button type="button" class="toggle" aria-expanded="<%- expanded %>">' +
+        '<button type="button" class="toggle" aria-expanded="<%- expanded %>"' +
+        ' aria-label="<%- expanded ? "Collapse" : "Expand" %> <%- label %>">' +
         '<%- expanded ? "▾" : "▸" %></button>' +
         '<% } %>' +
         '<span class="node-label"><%- label %></span> ' +
@@ -68,7 +69,15 @@
   PrintLab.StructurePageView = Marionette.View.extend({
     className: 'structure-page',
     template: _.template(
-      '<h2>Structure of document <%- id %></h2>' +
+      '<nav class="breadcrumb" aria-label="Breadcrumb"><a href="#jobs">Jobs</a>' +
+        '<% if (jobId) { %><span class="crumb-sep" aria-hidden="true">›</span>' +
+        '<a href="<%- jobHref %>"><%- jobId %></a><% } %>' +
+        '<span class="crumb-sep" aria-hidden="true">›</span>' +
+        '<span aria-current="page">Document <%- id %> structure</span></nav>' +
+      '<h2>Structure of document <%- id %>' +
+        '<% if (format) { %> <span class="format-tag"><%- format %></span><% } %></h2>' +
+      '<p><a href="<%- fileHref %>" target="_blank" rel="noopener">Open the file' +
+        '<span class="visually-hidden"> (opens in a new tab)</span></a></p>' +
       '<% if (truncated) { %><p class="muted">Only the first items are shown: the file is larger' +
       ' than the view can list.</p><% } %>' +
       '<% if (collapsed) { %><p class="hint">Large file: the tree starts collapsed. Expand a' +
@@ -79,8 +88,14 @@
       tree: '.region-tree',
     },
     templateContext() {
+      const id = this.getOption('documentId');
+      const jobId = this.getOption('jobId') || '';
       return {
-        id: this.getOption('documentId'),
+        id,
+        jobId,
+        jobHref: '#jobs/' + encodeURIComponent(jobId),
+        fileHref: new PrintLab.Document({ id }).fileUrl(),
+        format: String(this.getOption('format') || '').toUpperCase(),
         truncated: this.getOption('truncated'),
         collapsed: !this.expandedByDefault(),
       };

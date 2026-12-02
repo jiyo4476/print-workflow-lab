@@ -60,4 +60,39 @@ describe('DashboardApp', () => {
 
     assert.equal(controller.timer, null, 'the timer is cleared when the feature ends');
   });
+
+  it('navMarksTheSectionAndTheCurrentPage', () => {
+    const window = loadDashboard({ ajax: routedAjax({
+      ...healthy,
+      'api/jobs/job-1': { body: { id: 'job-1', state: 'COMPLETE', steps: [] } },
+      'api/jobs/job-1/documents': { body: [] },
+    }) });
+    const app = start(window);
+    const link = (section) => window.document.querySelector('.shell-nav [data-section="' + section + '"]');
+
+    assert.equal(link('jobs').getAttribute('aria-current'), 'page');
+    assert.equal(link('search').getAttribute('aria-current'), null);
+
+    app.router.navigate('jobs/job-1', { trigger: true });
+    assert.ok(link('jobs').classList.contains('is-active'), 'a job is inside Jobs');
+    assert.equal(link('jobs').getAttribute('aria-current'), null, 'but it is not the list');
+    assert.equal(window.document.title, 'Job job-1 · Print Workflow Lab');
+
+    app.router.navigate('search', { trigger: true });
+    assert.equal(link('search').getAttribute('aria-current'), 'page');
+    assert.ok(!link('jobs').classList.contains('is-active'));
+    assert.equal(window.document.title, 'Search · Print Workflow Lab');
+  });
+
+  it('jobDetailShowsTheDocumentsTotalFromTheApi', () => {
+    const window = loadDashboard({ ajax: routedAjax({
+      ...healthy,
+      'api/jobs/job-1': { body: { id: 'job-1', state: 'COMPLETE', steps: [] } },
+      'api/jobs/job-1/documents': { body: [{ id: 1, jobId: 'job-1', queue: 'standard' }],
+        headers: { 'X-Total-Count': '900' } },
+    }), url: 'http://localhost/#jobs/job-1' });
+    start(window);
+    assert.match(window.document.querySelector('.job-detail').textContent,
+      /Showing the first 1 of 900 documents/);
+  });
 });

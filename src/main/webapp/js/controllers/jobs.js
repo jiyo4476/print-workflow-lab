@@ -22,6 +22,9 @@
     initialize(options) {
       const o = options || {};
       this.timers = o.timers || root;
+      /** When the list last loaded (null until it has); {@code now} can be a test clock. */
+      this.now = o.now || (() => new Date());
+      this.lastLoadedAt = null;
       this.pollMs = o.pollMs || PrintLab.JOBS_POLL_MS;
       this.jobs = new PrintLab.JobCollection(null, { state: o.state, limit: o.limit });
       this.token = 0;
@@ -40,7 +43,9 @@
       if (this.request) this.request.abort();
       this.request = this.jobs.fetch({
         success: () => {
-          if (token === this.token) this.trigger('loaded', this.jobs);
+          if (token !== this.token) return;
+          this.lastLoadedAt = this.now();
+          this.trigger('loaded', this.jobs);
         },
         error: (collection, xhr) => {
           if (token === this.token) this.trigger('error', xhr);

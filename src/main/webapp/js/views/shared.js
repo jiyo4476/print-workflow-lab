@@ -8,11 +8,38 @@
   const { Marionette, _ } = root;
   const PrintLab = (root.PrintLab = root.PrintLab || {});
 
-  /** The CSS badge for a job state or step outcome: red for a failure, green for done. */
+  /**
+   * The CSS badge for a job state or step outcome: red for a failure, green for done, grey for
+   * a step that didn't run or was run again (SKIPPED, RETRIED: normal, not a warning), amber
+   * for anything still under way.
+   */
   PrintLab.badgeClass = function badgeClass(value) {
     if (value === 'ERROR' || value === 'FAILED') return 'error';
     if (value === 'COMPLETE' || value === 'COMPLETED') return 'ok';
+    if (value === 'SKIPPED' || value === 'RETRIED') return 'neutral';
     return 'pending';
+  };
+
+  /** The six workflow phases, in order (the Java Phase enum). */
+  PrintLab.PHASES = ['receive', 'prepare', 'assemble', 'print', 'insert', 'complete'];
+
+  /**
+   * How long a step took, from its ISO start and finish times: '350 ms', '4.2 s' or '3 min 5 s'.
+   * Empty when either time is missing or unreadable.
+   */
+  PrintLab.formatDuration = function formatDuration(startedAt, finishedAt) {
+    const ms = Date.parse(finishedAt) - Date.parse(startedAt);
+    if (!Number.isFinite(ms) || ms < 0) return '';
+    if (ms < 1000) return ms + ' ms';
+    if (ms < 60000) return (ms / 1000).toFixed(1) + ' s';
+    const seconds = Math.round(ms / 1000);
+    return Math.floor(seconds / 60) + ' min ' + (seconds % 60) + ' s';
+  };
+
+  /** A time of day as HH:MM:SS, in the browser's time zone. */
+  PrintLab.formatClock = function formatClock(date) {
+    const pad = (n) => String(n).padStart(2, '0');
+    return pad(date.getHours()) + ':' + pad(date.getMinutes()) + ':' + pad(date.getSeconds());
   };
 
   /** A sentence for a failed request, from its status (0 means the API didn't answer). */

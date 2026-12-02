@@ -103,4 +103,31 @@ describe('structure', () => {
     assert.equal(page.el.querySelectorAll('.node').length, 4);
     assert.equal(page.el.querySelector('.hint'), null);
   });
+
+  it('structurePageLinksBackToItsJobAndNamesTheFormat', () => {
+    const ajax = routedAjax({
+      'api/health': { body: { status: 'UP' } },
+      'api/documents/7/structure': { body: { format: 'afp', fields: afpFields } },
+    });
+    const window = loadDashboard({ ajax,
+      url: 'http://localhost/#documents/7/structure?job=job%201' });
+    new window.PrintLab.DashboardApp().start();
+
+    const main = window.document.querySelector('#app .shell-main');
+    const links = [...main.querySelectorAll('.breadcrumb a')].map((a) => a.getAttribute('href'));
+    assert.deepEqual(links, ['#jobs', '#jobs/job%201']);
+    assert.match(main.querySelector('h2 .format-tag').textContent, /AFP/);
+    assert.equal(window.document.title, 'Document 7 structure · Print Workflow Lab');
+  });
+
+  it('togglesNameTheNodeTheyOpenOrClose', () => {
+    const window = loadDashboard();
+    const { roots } = window.PrintLab.buildStructure({ format: 'afp', fields: afpFields });
+    const view = new window.PrintLab.StructureView({ collection: roots });
+    view.render();
+
+    assert.equal(view.el.querySelector('.toggle').getAttribute('aria-label'), 'Collapse BDT');
+    view.el.querySelector('.toggle').click();
+    assert.equal(view.el.querySelector('.toggle').getAttribute('aria-label'), 'Expand BDT');
+  });
 });

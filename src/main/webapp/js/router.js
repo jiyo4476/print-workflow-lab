@@ -14,7 +14,7 @@
       jobs: 'jobs',
       'jobs/:id': 'job',
       'search(?*query)': 'search',
-      'documents/:id/structure': 'structure',
+      'documents/:id/structure(?*query)': 'structure',
       '*unknown': 'jobs',
     },
 
@@ -34,8 +34,8 @@
       this.app.showSearch(query);
     },
 
-    structure(id) {
-      this.app.showStructure(id);
+    structure(id, query) {
+      this.app.showStructure(id, query);
     },
   });
 })(window);

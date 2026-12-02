@@ -20,8 +20,11 @@
       return 'api/documents/' + encodeURIComponent(this.id) + '/file';
     },
 
+    /** The structure route. It carries the job, so the structure page can link back to it. */
     structureHref() {
-      return '#documents/' + encodeURIComponent(this.id) + '/structure';
+      const href = '#documents/' + encodeURIComponent(this.id) + '/structure';
+      const jobId = this.get('jobId');
+      return jobId ? href + '?job=' + encodeURIComponent(jobId) : href;
     },
   });
 

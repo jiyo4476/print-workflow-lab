@@ -65,4 +65,9 @@ describe('entities', () => {
     assert.equal(doc.fileUrl(), 'api/documents/7/file');
     assert.equal(doc.structureHref(), '#documents/7/structure');
   });
+
+  it('structureLinkCarriesTheDocumentsJob', () => {
+    const doc = new (loadDashboard().PrintLab.Document)({ id: 7, jobId: 'job 1' });
+    assert.equal(doc.structureHref(), '#documents/7/structure?job=job%201');
+  });
 });

@@ -60,7 +60,7 @@
         if (kind === BEGIN) open.push(node.children);
       });
     }
-    return { roots, truncated: Boolean(body.truncated) };
+    return { roots, truncated: Boolean(body.truncated), format: body.format || null };
   };
 
   /** A tree with more nodes than this starts collapsed, so a large file opens quickly. */

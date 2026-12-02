@@ -51,6 +51,10 @@ describe('template safety', () => {
       new StructureView({ collection: new window.PrintLab.StructureNodes([
         { label: HOSTILE, detail: HOSTILE }]) }),
       new ErrorView({ message: HOSTILE }),
+      new window.PrintLab.JobsPageView({ collection: new JobCollection([job]),
+        statusModel: new window.Backbone.Model({ updatedAt: new Date(0), error: HOSTILE }) }),
+      new window.PrintLab.StructurePageView({ documentId: HOSTILE, jobId: HOSTILE, format: HOSTILE,
+        roots: new window.PrintLab.StructureNodes(), truncated: false }),
     ];
     for (const view of views) {
       view.render();

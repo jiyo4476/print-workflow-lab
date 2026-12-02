@@ -112,4 +112,66 @@ describe('job detail', () => {
     assert.equal(loaded.documentsTotal, 1200);
     assert.equal(loaded.documents.length, 3);
   });
+
+  it('phaseBarMarksDonePhasesAndTheFailedOne', () => {
+    const { phaseSteps } = loadDashboard().PrintLab;
+    const failed = Array.from(phaseSteps('ERROR', 'ASSEMBLE'), (p) => p.status);
+    assert.deepEqual(failed, ['done', 'done', 'failed', 'todo', 'todo', 'todo']);
+    const running = Array.from(phaseSteps('PROCESSING', 'PRINT'), (p) => p.status);
+    assert.deepEqual(running, ['done', 'done', 'done', 'current', 'todo', 'todo']);
+    const complete = Array.from(phaseSteps('COMPLETE', 'COMPLETE'), (p) => p.status);
+    assert.deepEqual(complete, ['done', 'done', 'done', 'done', 'done', 'done']);
+  });
+
+  it('detailShowsThePhaseBarWithTheCurrentStepMarked', () => {
+    const window = loadDashboard();
+    const { Job, StepCollection, JobDocumentCollection, JobDetailView } = window.PrintLab;
+    const view = new JobDetailView({
+      model: new Job({ ...job, state: 'ERROR', phase: 'ASSEMBLE' }),
+      documents: new JobDocumentCollection([], { jobId: 'job-1' }),
+      steps: new StepCollection([]),
+    });
+    view.render();
+
+    const phases = [...view.el.querySelectorAll('.phase-bar li')];
+    assert.equal(phases.length, 6);
+    assert.ok(phases[2].classList.contains('phase-failed'));
+    assert.equal(phases[2].getAttribute('aria-current'), 'step');
+    assert.match(phases[2].textContent, /assemble \(failed\)/);
+  });
+
+  it('stepsShowDurationsAndBadgeOnlyOutcomesThatNeedAttention', () => {
+    const window = loadDashboard();
+    const { StepsView, StepCollection } = window.PrintLab;
+    const view = new StepsView({ collection: new StepCollection([
+      { name: 'split', phase: 'PREPARE', outcome: 'COMPLETED',
+        startedAt: '2026-01-01T00:00:01Z', finishedAt: '2026-01-01T00:00:03.500Z' },
+      { name: 'preflight', phase: 'PREPARE', outcome: 'SKIPPED' },
+      { name: 'route', phase: 'ASSEMBLE', outcome: 'FAILED',
+        startedAt: '2026-01-01T00:00:04Z', finishedAt: '2026-01-01T00:00:04.250Z' },
+    ]) });
+    view.render();
+
+    const rows = view.el.querySelectorAll('.step-row');
+    assert.equal(rows[0].querySelector('.badge'), null, 'a completed step has a tick, no badge');
+    assert.match(rows[0].querySelector('.visually-hidden').textContent, /COMPLETED/);
+    assert.equal(rows[0].querySelector('.step-duration').textContent, '2.5 s');
+    assert.ok(rows[1].querySelector('.badge-neutral'), 'a skipped step is grey, not amber');
+    assert.ok(rows[2].querySelector('.badge-error'));
+    assert.equal(rows[2].querySelector('.step-duration').textContent, '250 ms');
+  });
+
+  it('jobDocumentsHaveNoJobColumn', () => {
+    const view = detailFor(loadDashboard());
+    const headers = [...view.el.querySelectorAll('.documents th')].map((th) => th.textContent);
+    assert.ok(!headers.includes('Job'));
+    assert.equal(view.el.querySelector('.document-row').children.length, headers.length);
+  });
+
+  it('breadcrumbLinksBackToTheJobsList', () => {
+    const view = detailFor(loadDashboard());
+    const crumb = view.el.querySelector('.breadcrumb');
+    assert.equal(crumb.querySelector('a').getAttribute('href'), '#jobs');
+    assert.equal(crumb.querySelector('[aria-current="page"]').textContent, 'job-1');
+  });
 });

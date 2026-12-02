@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import sinon from 'sinon';
-import { deferredAjax, loadDashboard } from './support/dashboard-dom.mjs';
+import { deferredAjax, failWith, loadDashboard, routedAjax } from './support/dashboard-dom.mjs';
 
 function job(id, state, extra = {}) {
   return { id, state, phase: 'PRINT', currentStep: 'write-output', documentCount: 3, ...extra };
@@ -117,5 +117,89 @@ describe('jobs', () => {
     } finally {
       clock.restore();
     }
+  });
+});
+
+describe('jobs page', () => {
+  function startOnJobs(routes) {
+    const ajax = routedAjax(routes);
+    const window = loadDashboard({ ajax });
+    const app = new window.PrintLab.DashboardApp();
+    app.start();
+    const main = () => window.document.querySelector('#app .shell-main');
+    return { window, app, main };
+  }
+
+  function healthyRoutes() {
+    return {
+      'api/health': { body: { status: 'UP' } },
+      'api/jobs': { body: [job('job-1', 'COMPLETE'), job('job-2', 'ERROR')] },
+    };
+  }
+
+  it('failedRefreshKeepsTheListAndShowsAStaleBanner', () => {
+    const routes = healthyRoutes();
+    const { app, main } = startOnJobs(routes);
+    assert.match(main().querySelector('.jobs-updated').textContent, /Updated \d\d:\d\d:\d\d/);
+
+    routes['api/jobs'] = { status: 503 };
+    app.controller.refresh();
+
+    assert.equal(main().querySelectorAll('.job-row').length, 2, 'the list stays on screen');
+    assert.equal(main().querySelector('.error-state'), null, 'no error page');
+    const banner = main().querySelector('.stale-banner');
+    assert.match(banner.textContent, /HTTP 503/);
+    assert.match(banner.textContent, /Showing the list from \d\d:\d\d:\d\d/);
+    assert.equal(banner.getAttribute('role'), 'alert');
+  });
+
+  it('retryOnTheStaleBannerClearsItWhenTheRefreshWorks', () => {
+    const routes = healthyRoutes();
+    const { window, app, main } = startOnJobs(routes);
+    routes['api/jobs'] = { status: 503 };
+    app.controller.refresh();
+    routes['api/jobs'] = { body: [job('job-1', 'COMPLETE')] };
+
+    const retry = main().querySelector('.stale-banner .retry');
+    retry.focus();
+    retry.click();
+
+    assert.equal(main().querySelector('.stale-banner'), null);
+    assert.equal(main().querySelectorAll('.job-row').length, 1);
+    assert.equal(window.document.activeElement, main().querySelector('.jobs-status'),
+      'focus stays in the status line when the Retry button goes');
+  });
+
+  it('refreshesNeverMoveFocus', () => {
+    const routes = healthyRoutes();
+    const { window, app, main } = startOnJobs(routes);
+    const link = main().querySelectorAll('.job-link')[1];
+    link.focus();
+
+    routes['api/jobs'] = { status: 503 };
+    app.controller.refresh();
+    assert.equal(window.document.activeElement, link, 'a failed refresh leaves focus alone');
+
+    routes['api/jobs'] = healthyRoutes()['api/jobs'];
+    app.controller.refresh();
+    assert.equal(window.document.activeElement, link, 'a good refresh leaves focus alone');
+  });
+
+  it('errorPageIsNotRedrawnOnEachFailedPoll', () => {
+    const window = loadDashboard({ ajax: failWith(503) });
+    const app = new window.PrintLab.DashboardApp();
+    app.start();
+    const errorView = app.mainView();
+    assert.ok(errorView instanceof window.PrintLab.ErrorView, 'a failed first load is an error page');
+
+    app.controller.refresh();
+
+    assert.equal(app.mainView(), errorView);
+  });
+
+  it('listHasAHeadingAndTheJobsPageTitle', () => {
+    const { window, main } = startOnJobs(healthyRoutes());
+    assert.equal(main().querySelector('h2').textContent, 'Jobs');
+    assert.equal(window.document.title, 'Jobs · Print Workflow Lab');
   });
 });
