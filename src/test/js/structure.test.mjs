@@ -145,11 +145,17 @@ describe('structure', () => {
     assert.equal(page.el.querySelectorAll('.node').length, 4);
   });
 
+  it('expandAllLimitIs5000', () => {
+    assert.equal(loadDashboard().PrintLab.EXPAND_ALL_NODE_LIMIT, 5000);
+  });
+
   it('expandAllIsOffForHugeTrees', () => {
     const window = loadDashboard();
     const { PrintLab } = window;
+    // A low limit keeps the tree small: rendering 5,000 nodes in jsdom is too slow for CI.
+    PrintLab.EXPAND_ALL_NODE_LIMIT = 3;
     const roots = new PrintLab.StructureNodes();
-    for (let i = 0; i <= PrintLab.EXPAND_ALL_NODE_LIMIT; i += 1) {
+    for (let i = 0; i < 4; i += 1) {
       roots.add(new PrintLab.StructureNode({ label: 'N' + i }));
     }
     const page = new PrintLab.StructurePageView({ documentId: '7', roots, truncated: false });
@@ -158,6 +164,6 @@ describe('structure', () => {
     const button = page.el.querySelector('.expand-all');
     assert.equal(button.disabled, true);
     assert.match(page.el.querySelector('#' + button.getAttribute('aria-describedby')).textContent,
-      /more than 5,000 nodes/);
+      /more than 3 nodes/);
   });
 });
