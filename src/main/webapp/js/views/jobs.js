@@ -137,7 +137,9 @@
       '<% if (errorMessage) { %><p class="job-error" role="alert"><%- errorMessage %></p><% } %>' +
       '<section><h3>Properties</h3><div class="region-properties"></div></section>' +
       '<section><h3>Steps</h3><div class="region-steps"></div></section>' +
-      '<section><h3>Documents</h3><div class="region-documents"></div></section>'
+      '<section><h3>Documents</h3>' +
+        '<% if (documentsNote) { %><p class="muted"><%- documentsNote %></p><% } %>' +
+        '<div class="region-documents"></div></section>'
     ),
     regions: {
       properties: '.region-properties',
@@ -152,7 +154,15 @@
         badge: PrintLab.badgeClass(job.get('state')),
         phase: String(job.get('phase') || '').toLowerCase(),
         errorMessage: job.get('errorMessage') || null,
+        documentsNote: this.documentsNote(),
       };
+    },
+    /** A note when the job has more documents than the view was given (the API's cap). */
+    documentsNote() {
+      const shown = this.getOption('documents').length;
+      const total = this.getOption('documentsTotal');
+      if (total === null || total === undefined || total <= shown) return null;
+      return 'Showing the first ' + shown + ' of ' + total + ' documents.';
     },
     onRender() {
       this.showChildView('properties', new PrintLab.JobPropertiesView({ model: this.model }));

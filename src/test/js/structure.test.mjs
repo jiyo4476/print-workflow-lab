@@ -74,4 +74,33 @@ describe('structure', () => {
     assert.equal(main.querySelectorAll('.node').length, 4);
     assert.match(main.querySelector('.muted').textContent, /Only the first items/);
   });
+
+  it('largeTreesStartCollapsedAndSaySo', () => {
+    const window = loadDashboard();
+    const { PrintLab } = window;
+    const roots = new PrintLab.StructureNodes();
+    for (let i = 0; i < 300; i += 1) {
+      const parent = new PrintLab.StructureNode({ label: 'R' + i });
+      parent.children.add(new PrintLab.StructureNode({ label: 'C' + i }));
+      roots.add(parent);
+    }
+    assert.equal(PrintLab.countStructureNodes(roots), 600, 'counts every level');
+
+    const page = new PrintLab.StructurePageView({ documentId: '7', roots, truncated: false });
+    page.render();
+
+    assert.equal(page.el.querySelectorAll('.node').length, 300, 'only the roots show at first');
+    assert.equal(page.el.querySelector('.toggle').getAttribute('aria-expanded'), 'false');
+    assert.match(page.el.querySelector('.hint').textContent, /starts collapsed/);
+  });
+
+  it('smallTreesStartExpanded', () => {
+    const window = loadDashboard();
+    const { roots } = window.PrintLab.buildStructure({ format: 'afp', fields: afpFields });
+    const page = new window.PrintLab.StructurePageView({ documentId: '7', roots, truncated: false });
+    page.render();
+
+    assert.equal(page.el.querySelectorAll('.node').length, 4);
+    assert.equal(page.el.querySelector('.hint'), null);
+  });
 });

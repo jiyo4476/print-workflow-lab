@@ -62,4 +62,16 @@
     }
     return { roots, truncated: Boolean(body.truncated) };
   };
+
+  /** A tree with more nodes than this starts collapsed, so a large file opens quickly. */
+  PrintLab.AUTO_EXPAND_NODE_LIMIT = 500;
+
+  /** How many nodes a tree holds, counting every level. */
+  PrintLab.countStructureNodes = function countStructureNodes(nodes) {
+    let count = 0;
+    nodes.forEach((node) => {
+      count += 1 + PrintLab.countStructureNodes(node.children);
+    });
+    return count;
+  };
 })(window);

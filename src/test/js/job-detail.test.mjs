@@ -18,13 +18,14 @@ const documents = [
   { id: 3, jobId: 'job-1', sequence: 3, queue: 'exceptions', properties: { name: 'C' } },
 ];
 
-function detailFor(window) {
+function detailFor(window, documentsTotal) {
   const { Job, StepCollection, JobDocumentCollection, JobDetailView } = window.PrintLab;
   const model = new Job(job);
   const docs = new JobDocumentCollection(documents, { jobId: 'job-1' });
   const view = new JobDetailView({
     model,
     documents: docs,
+    documentsTotal,
     steps: new StepCollection(job.steps),
   });
   view.render();
@@ -85,5 +86,30 @@ describe('job detail', () => {
 
     assert.equal(ajax.calls.filter((c) => c.url === 'api/jobs/job-1').length, before + 1);
     assert.match(main().querySelector('h2').textContent, /Job job-1/);
+  });
+
+  it('showsHowManyDocumentsAreLoadedWhenTheJobHasMore', () => {
+    const view = detailFor(loadDashboard(), 1200);
+    assert.match(view.el.textContent, /Showing the first 3 of 1200 documents/);
+  });
+
+  it('noNoteWhenEveryDocumentIsLoaded', () => {
+    const view = detailFor(loadDashboard(), 3);
+    assert.doesNotMatch(view.el.textContent, /Showing the first/);
+  });
+
+  it('documentsTotalComesFromTheResponseHeader', () => {
+    const ajax = deferredAjax();
+    const window = loadDashboard({ ajax });
+    const controller = new window.PrintLab.JobDetailController({ id: 'job-1' });
+    let loaded = null;
+    controller.on('loaded', (result) => { loaded = result; });
+    controller.load();
+
+    ajax.requests[0].respond(job);
+    ajax.requests[1].respond(documents, { 'X-Total-Count': '1200' });
+
+    assert.equal(loaded.documentsTotal, 1200);
+    assert.equal(loaded.documents.length, 3);
   });
 });

@@ -42,6 +42,7 @@
       if (this.isExpanded() && this.model.children.length > 0) {
         this.showChildView('children', new PrintLab.StructureView({
           collection: this.model.children,
+          defaultExpanded: this.getOption('defaultExpanded') !== false,
         }));
       }
     },
@@ -50,7 +51,7 @@
       this.render();
     },
     isExpanded() {
-      return this.expanded === undefined ? this.getOption('expanded') !== false : this.expanded;
+      return this.expanded === undefined ? this.getOption('defaultExpanded') !== false : this.expanded;
     },
   });
 
@@ -58,6 +59,9 @@
     tagName: 'ul',
     className: 'structure-tree',
     childView: PrintLab.StructureNodeView,
+    childViewOptions() {
+      return { defaultExpanded: this.getOption('defaultExpanded') !== false };
+    },
   });
 
   /** The page around a structure tree: a heading, a note if the file was cut short, the tree. */
@@ -67,17 +71,29 @@
       '<h2>Structure of document <%- id %></h2>' +
       '<% if (truncated) { %><p class="muted">Only the first items are shown: the file is larger' +
       ' than the view can list.</p><% } %>' +
+      '<% if (collapsed) { %><p class="hint">Large file: the tree starts collapsed. Expand a' +
+      ' node to see what is inside.</p><% } %>' +
       '<div class="region-tree"></div>'
     ),
     regions: {
       tree: '.region-tree',
     },
     templateContext() {
-      return { id: this.getOption('documentId'), truncated: this.getOption('truncated') };
+      return {
+        id: this.getOption('documentId'),
+        truncated: this.getOption('truncated'),
+        collapsed: !this.expandedByDefault(),
+      };
+    },
+    /** A tree with more than AUTO_EXPAND_NODE_LIMIT nodes starts collapsed. */
+    expandedByDefault() {
+      const count = PrintLab.countStructureNodes(this.getOption('roots'));
+      return count <= PrintLab.AUTO_EXPAND_NODE_LIMIT;
     },
     onRender() {
       this.showChildView('tree', new PrintLab.StructureView({
         collection: this.getOption('roots'),
+        defaultExpanded: this.expandedByDefault(),
       }));
     },
   });

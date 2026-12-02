@@ -76,12 +76,14 @@
       const documents = new PrintLab.JobDocumentCollection(null, { jobId: this.jobId });
       let waiting = 2;
       let failed = false;
+      let documentsTotal = null;
       const settle = () => {
         waiting -= 1;
         if (token === this.token && waiting === 0 && !failed) {
           this.trigger('loaded', {
             job,
             documents,
+            documentsTotal,
             steps: new PrintLab.StepCollection(job.get('steps') || []),
           });
         }
@@ -92,11 +94,25 @@
         this.abortRequests();
         this.trigger('error', xhr);
       };
-      const options = {
+      const jobRequest = job.fetch({
         success: settle,
         error: (model, xhr) => fail(xhr),
-      };
-      this.requests = [job.fetch(options), documents.fetch(options)];
+      });
+      // Backbone.ajax rather than documents.fetch: the total is in the response header, and
+      // fetch sets its xhr only after the request starts (see SearchController).
+      const documentsRequest = Backbone.ajax({
+        url: documents.url(),
+        dataType: 'json',
+        success: (body, status, xhr) => {
+          if (token !== this.token) return;
+          documents.reset(body);
+          const header = xhr && xhr.getResponseHeader('X-Total-Count');
+          documentsTotal = header === null || header === undefined ? null : Number(header);
+          settle();
+        },
+        error: (xhr) => fail(xhr),
+      });
+      this.requests = [jobRequest, documentsRequest];
     },
 
     abortRequests() {
