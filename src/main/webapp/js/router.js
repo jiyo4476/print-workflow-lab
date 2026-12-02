@@ -11,7 +11,7 @@
   PrintLab.DashboardRouter = Backbone.Router.extend({
     routes: {
       '': 'jobs',
-      jobs: 'jobs',
+      'jobs(?*query)': 'jobs',
       'jobs/:id': 'job',
       'search(?*query)': 'search',
       'documents/:id/structure(?*query)': 'structure',
@@ -22,8 +22,8 @@
       this.app = options.app;
     },
 
-    jobs() {
-      this.app.showJobs();
+    jobs(query) {
+      this.app.showJobs(query);
     },
 
     job(id) {

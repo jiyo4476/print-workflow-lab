@@ -130,4 +130,34 @@ describe('structure', () => {
     view.el.querySelector('.toggle').click();
     assert.equal(view.el.querySelector('.toggle').getAttribute('aria-label'), 'Expand BDT');
   });
+
+  it('expandAllAndCollapseAllOpenAndCloseEveryNode', () => {
+    const window = loadDashboard();
+    const { roots } = window.PrintLab.buildStructure({ format: 'afp', fields: afpFields });
+    const page = new window.PrintLab.StructurePageView({ documentId: '7', roots, truncated: false });
+    page.render();
+    assert.equal(page.el.querySelectorAll('.node').length, 4);
+
+    page.el.querySelector('.collapse-all').click();
+    assert.equal(page.el.querySelectorAll('.node').length, 1, 'only the root is left');
+
+    page.el.querySelector('.expand-all').click();
+    assert.equal(page.el.querySelectorAll('.node').length, 4);
+  });
+
+  it('expandAllIsOffForHugeTrees', () => {
+    const window = loadDashboard();
+    const { PrintLab } = window;
+    const roots = new PrintLab.StructureNodes();
+    for (let i = 0; i <= PrintLab.EXPAND_ALL_NODE_LIMIT; i += 1) {
+      roots.add(new PrintLab.StructureNode({ label: 'N' + i }));
+    }
+    const page = new PrintLab.StructurePageView({ documentId: '7', roots, truncated: false });
+    page.render();
+
+    const button = page.el.querySelector('.expand-all');
+    assert.equal(button.disabled, true);
+    assert.match(page.el.querySelector('#' + button.getAttribute('aria-describedby')).textContent,
+      /more than 5,000 nodes/);
+  });
 });

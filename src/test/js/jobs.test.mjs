@@ -202,4 +202,49 @@ describe('jobs page', () => {
     assert.equal(main().querySelector('h2').textContent, 'Jobs');
     assert.equal(window.document.title, 'Jobs · Print Workflow Lab');
   });
+
+  it('rowsShowWhenEachJobStarted', () => {
+    const window = loadDashboard();
+    const { formatStarted, JobCollection } = window.PrintLab;
+    const now = new window.Date(2026, 11, 2, 16, 0, 0);
+    assert.equal(formatStarted(new window.Date(2026, 11, 2, 9, 5, 7).toISOString(), now), '09:05:07',
+      'today: the time');
+    assert.equal(formatStarted(new window.Date(2026, 10, 30, 23, 4).toISOString(), now),
+      '2026-11-30 23:04', 'another day: the date too');
+    assert.equal(formatStarted(null, now), '');
+
+    const view = renderList(window, new JobCollection([
+      job('job-1', 'COMPLETE', { createdAt: '2026-01-01T00:00:00Z' })]));
+    assert.equal(view.el.querySelector('.job-row time').getAttribute('datetime'),
+      '2026-01-01T00:00:00Z');
+    assert.equal(view.el.querySelector('.job-row .num').textContent, '3');
+  });
+
+  it('clickingAnywhereOnARowSelectsTheJob', () => {
+    const window = loadDashboard();
+    const view = renderList(window, new window.PrintLab.JobCollection([job('job-1', 'COMPLETE'),
+      job('job-2', 'ERROR')]));
+    const selected = [];
+    view.on('job:select', (row) => selected.push(row.model.id));
+
+    view.el.querySelectorAll('.job-row')[1].querySelector('td:nth-child(4)').click();
+    view.el.querySelectorAll('.job-link')[0].click();
+
+    assert.deepEqual(selected, ['job-2', 'job-1'], 'one select per click, link or row');
+  });
+
+  it('failedFilterListsOnlyErrorJobs', () => {
+    const routes = { 'api/health': { body: { status: 'UP' } }, 'api/jobs': { body: [] } };
+    const ajax = routedAjax(routes);
+    const window = loadDashboard({ ajax, url: 'http://localhost/#jobs?state=ERROR' });
+    new window.PrintLab.DashboardApp().start();
+    const main = window.document.querySelector('#app .shell-main');
+
+    assert.ok(ajax.calls.some((c) => /^api\/jobs\?state=ERROR&/.test(c.url)), 'asks the API');
+    assert.equal(main.querySelector('.job-filter [aria-current="page"]').textContent, 'Failed');
+    assert.match(main.querySelector('.empty-row').textContent, /No failed jobs/);
+    assert.equal(window.document.title, 'Failed jobs · Print Workflow Lab');
+    assert.equal(window.document.querySelector('.shell-nav [data-section="jobs"]')
+      .getAttribute('aria-current'), null, 'the nav link is #jobs, which is not this page');
+  });
 });

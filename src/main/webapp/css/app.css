@@ -37,6 +37,20 @@ body {
 
 .shell-main { padding: 16px; }
 
+/* On a wide screen the header and the page share one centered 1200px column. */
+.shell-header, .shell-main {
+  padding-left: max(16px, calc((100% - 1200px) / 2));
+  padding-right: max(16px, calc((100% - 1200px) / 2));
+}
+
+/* API health: a dot and words, so it isn't read as a job state badge. */
+.health-status { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; color: var(--muted); }
+.health-dot { width: 8px; height: 8px; border-radius: 50%; background: currentColor; }
+.health-ok .health-dot { color: var(--ok); }
+.health-pending .health-dot { color: var(--pending); }
+.health-error { color: var(--error); font-weight: 600; }
+.health-error .health-dot { color: var(--error); }
+
 .placeholder { color: var(--muted); }
 
 .badge {
@@ -126,7 +140,9 @@ body {
 .muted { color: var(--muted); }
 
 /* Tables scroll sideways on a narrow screen instead of pushing the page wide. */
-.jobs-list, .document-list, .documents { overflow-x: auto; }
+/* position: relative so absolutely positioned .visually-hidden text inside is clipped too;
+   without it that text sits outside the scroll box and widens the page. */
+.jobs-list, .document-list, .documents { overflow-x: auto; position: relative; }
 .data-table {
   width: 100%;
   border-collapse: collapse;
@@ -156,7 +172,7 @@ body {
 button:disabled { opacity: 0.5; cursor: default; }
 
 .properties { display: grid; grid-template-columns: max-content 1fr; gap: 4px 16px; margin: 0; }
-.properties dt { color: var(--muted); }
+.properties dt { color: var(--muted); font-family: ui-monospace, Consolas, monospace; font-size: 13px; }
 .properties dd { margin: 0; overflow-wrap: anywhere; }
 .job-error { color: var(--error); }
 
@@ -181,7 +197,28 @@ button:disabled { opacity: 0.5; cursor: default; }
 .search-form { display: flex; flex-wrap: wrap; gap: 8px; align-items: end; margin-bottom: 12px; }
 .search-form label { display: flex; flex-direction: column; font-size: 13px; color: var(--muted); }
 .search-form input, .search-form select { font: inherit; padding: 4px 8px; min-width: 180px; }
-.paging { display: flex; gap: 8px; margin-bottom: 8px; }
+.paging { display: flex; gap: 8px; margin: 8px 0; }
+
+/* Counts line up on the right; times and counts use same-width digits. */
+.data-table .num { text-align: right; font-variant-numeric: tabular-nums; }
+.job-row time { font-variant-numeric: tabular-nums; color: var(--muted); white-space: nowrap; }
+.job-row { cursor: pointer; }
+.job-row:hover { background: var(--selected); }
+
+.job-filter { display: flex; gap: 16px; margin: 0 0 8px; font-size: 14px; }
+.job-filter a { color: var(--muted); font-weight: 600; text-decoration: none; padding-bottom: 2px; border-bottom: 2px solid transparent; }
+.job-filter a.is-active { color: var(--text); border-bottom-color: var(--text); }
+
+.tree-tools { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-bottom: 8px; }
+.tree-tools button {
+  font: inherit;
+  padding: 4px 10px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--surface);
+  cursor: pointer;
+}
+.tree-tools .muted { font-size: 13px; }
 
 .error-state {
   padding: 12px;
@@ -199,5 +236,9 @@ button:disabled { opacity: 0.5; cursor: default; }
 
 @media (max-width: 640px) {
   .shell-main { padding: 12px; }
+  /* Title and API health share the first row; the nav gets its own. */
+  .shell-header { row-gap: 8px; }
+  .shell-health { order: 2; }
+  .shell-nav { order: 3; width: 100%; }
   .search-form input, .search-form select { min-width: 0; width: 100%; }
 }

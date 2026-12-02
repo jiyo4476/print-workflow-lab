@@ -11,7 +11,13 @@
   PrintLab.EmptyJobsView = Marionette.View.extend({
     tagName: 'tr',
     className: 'empty-row',
-    template: _.template('<td colspan="5">No jobs yet. Drop a file in a hot folder to start one.</td>'),
+    template: _.template('<td colspan="6"><%- message %></td>'),
+    templateContext() {
+      return {
+        message: this.getOption('message')
+          || 'No jobs yet. Drop a file in a hot folder to start one.',
+      };
+    },
   });
 
   PrintLab.JobRowView = Marionette.View.extend({
@@ -22,7 +28,8 @@
       '<td><span class="badge badge-<%- badge %>"><%- state %></span></td>' +
       '<td><%- phase %></td>' +
       '<td><%- currentStep %></td>' +
-      '<td><%- documentCount %></td>'
+      '<td class="num"><%- documentCount %></td>' +
+      '<td><% if (started) { %><time datetime="<%- createdAt %>"><%- started %></time><% } %></td>'
     ),
     templateContext() {
       const job = this.model;
@@ -34,10 +41,15 @@
         phase: String(job.get('phase') || '').toLowerCase(),
         currentStep: job.get('currentStep') || '',
         documentCount: job.get('documentCount') || 0,
+        createdAt: job.get('createdAt') || '',
+        started: PrintLab.formatStarted(job.get('createdAt')),
       };
     },
+    // The link is what a keyboard reaches; a click anywhere on the row does the same, so the
+    // target is the whole row, not just the id.
     triggers: {
       'click .job-link': { event: 'select', preventDefault: true, stopPropagation: true },
+      click: 'select',
     },
     onRender() {
       this.setSelected(this.getOption('selectedId') === this.model.id);
@@ -59,13 +71,16 @@
     template: _.template(
       '<table class="data-table">' +
         '<thead><tr><th>Job</th><th>State</th><th>Phase</th><th>Current step</th>' +
-        '<th>Documents</th></tr></thead>' +
+        '<th class="num">Documents</th><th>Started</th></tr></thead>' +
         '<tbody></tbody>' +
       '</table>'
     ),
     childViewContainer: 'tbody',
     childView: PrintLab.JobRowView,
     emptyView: PrintLab.EmptyJobsView,
+    emptyViewOptions() {
+      return { message: this.getOption('emptyMessage') };
+    },
     childViewTriggers: {
       select: 'job:select',
     },
@@ -144,14 +159,25 @@
     },
   });
 
-  /** The jobs page: a heading, the status line and the table. */
+  /**
+   * The jobs page: a heading, All / Failed links ({@code state: 'ERROR'} is the failed view, a
+   * #jobs?state=ERROR route, so it can be bookmarked), the status line and the table.
+   */
   PrintLab.JobsPageView = Marionette.View.extend({
     className: 'jobs-page',
     template: _.template(
       '<h2>Jobs</h2>' +
+      '<nav class="job-filter" aria-label="Show jobs">' +
+        '<a href="#jobs"<% if (!failedOnly) { %> class="is-active" aria-current="page"<% } %>>All</a>' +
+        '<a href="#jobs?state=ERROR"<% if (failedOnly) { %> class="is-active" aria-current="page"<% } %>>' +
+        'Failed</a>' +
+      '</nav>' +
       '<div class="region-status"></div>' +
       '<div class="region-list"></div>'
     ),
+    templateContext() {
+      return { failedOnly: this.getOption('state') === 'ERROR' };
+    },
     regions: {
       status: '.region-status',
       list: '.region-list',
@@ -167,6 +193,7 @@
       this.showChildView('list', new PrintLab.JobsListView({
         collection: this.collection,
         selectedId: this.getOption('selectedId'),
+        emptyMessage: this.getOption('state') === 'ERROR' ? 'No failed jobs.' : null,
       }));
     },
   });

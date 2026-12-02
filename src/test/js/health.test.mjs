@@ -8,21 +8,22 @@ function renderHealth(window, attrs) {
 }
 
 describe('HealthModel and HealthView', () => {
-  it('startsAsCheckingWithPendingBadge', () => {
+  it('startsAsCheckingWithPendingTone', () => {
     const window = loadDashboard();
     const { view } = renderHealth(window);
-    const badge = view.el.querySelector('.badge');
-    assert.equal(badge.textContent, 'API: CHECKING');
-    assert.ok(badge.classList.contains('badge-pending'));
+    const badge = view.el.querySelector('.health-status');
+    assert.equal(badge.textContent, 'Checking API');
+    assert.ok(badge.classList.contains('health-pending'));
+    assert.equal(view.el.querySelector('.badge'), null, 'not drawn like a job state badge');
   });
 
   it('rerendersWhenStatusChanges', () => {
     const window = loadDashboard();
     const { model, view } = renderHealth(window);
     model.set({ status: 'UP' });
-    const badge = view.el.querySelector('.badge');
-    assert.equal(badge.textContent, 'API: UP');
-    assert.ok(badge.classList.contains('badge-ok'));
+    const badge = view.el.querySelector('.health-status');
+    assert.equal(badge.textContent, 'API up');
+    assert.ok(badge.classList.contains('health-ok'));
   });
 
   it('checkRequestsApiHealthWithRelativeUrl', () => {
@@ -35,13 +36,13 @@ describe('HealthModel and HealthView', () => {
     assert.equal(model.get('status'), 'UP');
   });
 
-  it('failedCheckShowsUnreachableWithErrorBadge', () => {
+  it('failedCheckShowsUnreachableWithErrorTone', () => {
     const window = loadDashboard({ ajax: failWith(503) });
     const { model, view } = renderHealth(window);
     model.check();
-    const badge = view.el.querySelector('.badge');
-    assert.equal(badge.textContent, 'API: UNREACHABLE');
-    assert.ok(badge.classList.contains('badge-error'));
+    const badge = view.el.querySelector('.health-status');
+    assert.equal(badge.textContent, 'API unreachable');
+    assert.ok(badge.classList.contains('health-error'));
   });
 
   it('rendersValuesAsTextNotHtml', () => {
@@ -49,6 +50,6 @@ describe('HealthModel and HealthView', () => {
     const hostile = '<img src=x onerror="alert(1)">';
     const { view } = renderHealth(window, { status: hostile });
     assert.equal(view.el.querySelector('img'), null);
-    assert.equal(view.el.querySelector('.badge').textContent, `API: ${hostile}`);
+    assert.equal(view.el.querySelector('.health-status').textContent, `API: ${hostile}`);
   });
 });

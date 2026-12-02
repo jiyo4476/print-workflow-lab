@@ -82,8 +82,19 @@
       ' than the view can list.</p><% } %>' +
       '<% if (collapsed) { %><p class="hint">Large file: the tree starts collapsed. Expand a' +
       ' node to see what is inside.</p><% } %>' +
+      '<div class="tree-tools" role="group" aria-label="Tree">' +
+        '<button type="button" class="expand-all"<% if (!canExpandAll) { %> disabled' +
+        ' aria-describedby="expand-all-note"<% } %>>Expand all</button>' +
+        '<button type="button" class="collapse-all">Collapse all</button>' +
+        '<% if (!canExpandAll) { %><span id="expand-all-note" class="muted">Expand all is off' +
+        ' for more than <%- expandAllLimit %> nodes.</span><% } %>' +
+      '</div>' +
       '<div class="region-tree"></div>'
     ),
+    events: {
+      'click .expand-all': 'expandAll',
+      'click .collapse-all': 'collapseAll',
+    },
     regions: {
       tree: '.region-tree',
     },
@@ -98,18 +109,35 @@
         format: String(this.getOption('format') || '').toUpperCase(),
         truncated: this.getOption('truncated'),
         collapsed: !this.expandedByDefault(),
+        canExpandAll: this.nodeCount() <= PrintLab.EXPAND_ALL_NODE_LIMIT,
+        expandAllLimit: PrintLab.EXPAND_ALL_NODE_LIMIT.toLocaleString('en-US'),
       };
+    },
+    nodeCount() {
+      if (this.count === undefined) {
+        this.count = PrintLab.countStructureNodes(this.getOption('roots'));
+      }
+      return this.count;
     },
     /** A tree with more than AUTO_EXPAND_NODE_LIMIT nodes starts collapsed. */
     expandedByDefault() {
-      const count = PrintLab.countStructureNodes(this.getOption('roots'));
-      return count <= PrintLab.AUTO_EXPAND_NODE_LIMIT;
+      return this.nodeCount() <= PrintLab.AUTO_EXPAND_NODE_LIMIT;
     },
     onRender() {
+      this.showTree(this.expandedByDefault());
+    },
+    /** Draws the tree again with every node open or every node closed. */
+    showTree(expanded) {
       this.showChildView('tree', new PrintLab.StructureView({
         collection: this.getOption('roots'),
-        defaultExpanded: this.expandedByDefault(),
+        defaultExpanded: expanded,
       }));
+    },
+    expandAll() {
+      if (this.nodeCount() <= PrintLab.EXPAND_ALL_NODE_LIMIT) this.showTree(true);
+    },
+    collapseAll() {
+      this.showTree(false);
     },
   });
 })(window);

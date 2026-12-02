@@ -29,8 +29,8 @@ describe('DashboardApp', () => {
     start(window);
     const healthCalls = ajax.calls.filter((c) => c.url === 'api/health');
     assert.equal(healthCalls.length, 1);
-    const badge = window.document.querySelector('#app .shell-health .badge');
-    assert.equal(badge.textContent, 'API: UP');
+    const badge = window.document.querySelector('#app .shell-health .health-status');
+    assert.equal(badge.textContent, 'API up');
   });
 
   it('unreachableApiStillShowsShell', () => {
@@ -38,7 +38,8 @@ describe('DashboardApp', () => {
     start(window);
     const doc = window.document;
     assert.equal(doc.querySelector('#app h1').textContent, 'Print Workflow Lab');
-    assert.equal(doc.querySelector('#app .shell-health .badge').textContent, 'API: UNREACHABLE');
+    assert.equal(doc.querySelector('#app .shell-health .health-status').textContent,
+      'API unreachable');
     assert.ok(doc.querySelector('#app .shell-main .error-state'), 'the jobs list shows its error');
   });
 
@@ -94,5 +95,27 @@ describe('DashboardApp', () => {
     start(window);
     assert.match(window.document.querySelector('.job-detail').textContent,
       /Showing the first 1 of 900 documents/);
+  });
+
+  it('healthIsCheckedAgainOnATimer', () => {
+    const routes = { ...healthy };
+    const ajax = routedAjax(routes);
+    const window = loadDashboard({ ajax });
+    const timers = [];
+    const realSetInterval = window.setInterval.bind(window);
+    window.setInterval = (fn, ms) => {
+      timers.push({ fn, ms });
+      return realSetInterval(() => {}, 1e9);
+    };
+    start(window);
+    const health = timers.find((t) => t.ms === window.PrintLab.HEALTH_POLL_MS);
+    assert.ok(health, 'a timer at the health interval');
+
+    routes['api/health'] = { status: 503 };
+    health.fn();
+
+    assert.equal(window.document.querySelector('.shell-health .health-status').textContent,
+      'API unreachable');
+    assert.equal(ajax.calls.filter((c) => c.url === 'api/health').length, 2);
   });
 });

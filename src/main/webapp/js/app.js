@@ -59,6 +59,7 @@
       this.health = new PrintLab.HealthModel();
       this.shell.showChildView('health', new PrintLab.HealthView({ model: this.health }));
       this.health.check();
+      this.healthTimer = root.setInterval(() => this.health.check(), PrintLab.HEALTH_POLL_MS);
 
       this.router = new PrintLab.DashboardRouter({ app: this });
       Backbone.history.start();
@@ -115,11 +116,14 @@
      * The jobs list, refreshed every few seconds. Once it is on screen it stays there: a failed
      * refresh only turns the status line into a "stale" banner with Retry, and the next good
      * refresh clears it. Only a first load that fails shows the error page.
+     * {@code query} may hold {@code state=ERROR}, which lists only the failed jobs.
      */
-    showJobs() {
+    showJobs(query) {
       this.endFeature();
-      this.setPage('Jobs', 'jobs', true);
-      const controller = (this.controller = new PrintLab.JobsController());
+      const state = new URLSearchParams(query || '').get('state') === 'ERROR' ? 'ERROR' : null;
+      // The nav's Jobs link (#jobs) is the current page only when the list isn't filtered.
+      this.setPage(state ? 'Failed jobs' : 'Jobs', 'jobs', !state);
+      const controller = (this.controller = new PrintLab.JobsController({ state }));
       const status = new Backbone.Model({ updatedAt: null, error: null });
       const listShown = () => this.mainView() instanceof PrintLab.JobsPageView;
 
@@ -128,6 +132,7 @@
           collection: controller.jobs,
           statusModel: status,
           selectedId: this.selectedJobId,
+          state,
         });
         this.listenTo(page, 'job:select', (row) => {
           this.selectedJobId = row.model.id;
@@ -194,7 +199,9 @@
       this.setPage(value ? 'Search: ' + value : 'Search', 'search', true);
 
       const controller = (this.controller = new PrintLab.SearchController());
-      const page = new PrintLab.SearchPage({ criteria, limit: PrintLab.SEARCH_PAGE_SIZE });
+      const page = new PrintLab.SearchPage({
+        criteria, limit: PrintLab.SEARCH_PAGE_SIZE, loading: Boolean(criteria),
+      });
       const view = new PrintLab.SearchView({ model: page, documents: controller.documents });
 
       this.listenTo(view, 'search:submit', (submitted) => {
@@ -206,14 +213,18 @@
         this.navigateSearch(criteria.property, criteria.value, newOffset);
       });
       this.listenTo(view, 'retry', () => {
-        page.set({ error: null });
+        page.set({ error: null, loading: true });
         controller.search(page.get('criteria'));
       });
       this.listenTo(controller, 'loaded', ({ criteria: done, total, offset: at }) => {
-        page.set({ criteria: done, total, offset: at, error: null });
+        page.set({ criteria: done, total, offset: at, error: null, loading: false });
       });
       this.listenTo(controller, 'error', (xhr, failed) => {
-        page.set({ criteria: failed, error: PrintLab.describeFailure('search results', xhr) });
+        page.set({
+          criteria: failed,
+          error: PrintLab.describeFailure('search results', xhr),
+          loading: false,
+        });
       });
 
       this.showMain(view, { focus: true });

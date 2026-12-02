@@ -36,6 +36,22 @@
     return Math.floor(seconds / 60) + ' min ' + (seconds % 60) + ' s';
   };
 
+  /**
+   * When something started, for a table cell: HH:MM:SS if it was today, else YYYY-MM-DD HH:MM
+   * (browser time zone). Empty for a missing or unreadable time. {@code now} defaults to now.
+   */
+  PrintLab.formatStarted = function formatStarted(iso, now) {
+    const at = new Date(iso);
+    if (!iso || Number.isNaN(at.getTime())) return '';
+    const today = now || new Date();
+    const pad = (n) => String(n).padStart(2, '0');
+    const day = at.getFullYear() + '-' + pad(at.getMonth() + 1) + '-' + pad(at.getDate());
+    const todayDay = today.getFullYear() + '-' + pad(today.getMonth() + 1) + '-'
+      + pad(today.getDate());
+    if (day === todayDay) return PrintLab.formatClock(at);
+    return day + ' ' + pad(at.getHours()) + ':' + pad(at.getMinutes());
+  };
+
   /** A time of day as HH:MM:SS, in the browser's time zone. */
   PrintLab.formatClock = function formatClock(date) {
     const pad = (n) => String(n).padStart(2, '0');

@@ -66,6 +66,9 @@
   /** A tree with more nodes than this starts collapsed, so a large file opens quickly. */
   PrintLab.AUTO_EXPAND_NODE_LIMIT = 500;
 
+  /** Expand all is off above this many nodes: drawing that many at once freezes the page. */
+  PrintLab.EXPAND_ALL_NODE_LIMIT = 5000;
+
   /** How many nodes a tree holds, counting every level. */
   PrintLab.countStructureNodes = function countStructureNodes(nodes) {
     let count = 0;

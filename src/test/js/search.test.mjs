@@ -131,4 +131,50 @@ describe('search', () => {
     assert.match(window.location.hash, /value=100/);
     assert.equal(main().querySelectorAll('.document-row').length, 1);
   });
+
+  it('searchingShowsALoadingLine', () => {
+    const ajax = deferredAjax();
+    const window = loadDashboard({ ajax, url: 'http://localhost/#search?property=name&value=Smith' });
+    new window.PrintLab.DashboardApp().start();
+    const main = () => window.document.querySelector('#app .shell-main');
+
+    assert.equal(main().querySelector('.search-summary').textContent, 'Searching…');
+    assert.equal(main().querySelector('.region-results').getAttribute('aria-busy'), 'true');
+
+    ajax.requests.find((r) => r.url.startsWith('api/documents')).respond([hit(1)],
+      { 'X-Total-Count': '1' });
+    assert.match(main().querySelector('.search-summary').textContent, /Showing 1–1 of 1/);
+    assert.equal(main().querySelector('.region-results').getAttribute('aria-busy'), null);
+  });
+
+  it('valueLabelFollowsTheProperty', () => {
+    const { window, main } = startAt('http://localhost/#search?property=zip&value=1', {
+      'api/health': { body: { status: 'UP' } },
+      'api/documents': { body: [], headers: { 'X-Total-Count': '0' } },
+    });
+    assert.equal(main().querySelector('.value-label').textContent, 'Zip');
+
+    const select = main().querySelector('select[name="property"]');
+    select.value = 'accountNumber';
+    select.dispatchEvent(new window.Event('change', { bubbles: true }));
+
+    assert.equal(main().querySelector('.value-label').textContent, 'Account number');
+  });
+
+  it('pagingShowsAboveAndBelowOnlyWhenThereIsMoreThanOnePage', () => {
+    const many = startAt('http://localhost/#search?property=name&value=Smith', {
+      'api/health': { body: { status: 'UP' } },
+      'api/documents': { body: [hit(1)], headers: { 'X-Total-Count': '120' } },
+    });
+    const paging = many.main().querySelectorAll('.paging');
+    assert.equal(paging.length, 2);
+    assert.ok(paging[1].compareDocumentPosition(many.main().querySelector('.region-results'))
+      & many.window.Node.DOCUMENT_POSITION_PRECEDING, 'the second is after the results');
+
+    const one = startAt('http://localhost/#search?property=name&value=Smith', {
+      'api/health': { body: { status: 'UP' } },
+      'api/documents': { body: [hit(1)], headers: { 'X-Total-Count': '1' } },
+    });
+    assert.equal(one.main().querySelectorAll('.paging').length, 0);
+  });
 });
