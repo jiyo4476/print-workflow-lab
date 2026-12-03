@@ -65,12 +65,18 @@ referenced from every page with `MPO` and `IPO`. The reprint step can then use e
     ERS
   ERG
   ```
-- **FR-2** If the document already has a resource group, the overlay is added to it rather than
-  in a second group. Reprinting a document that already has the overlay doesn't add another.
+  The group is the print file level resource group, written before the `BDT`: MO:DCA IS/3
+  allows a resource group only there (resource groups inside a document belong to the retired
+  IS/2 interchange set).
+- **FR-2** If the file already has a print file level resource group, the overlay is added to it
+  rather than in a second group. Reprinting a document that already has the overlay doesn't add
+  another.
 - **FR-3** Every page maps the overlay with an `MPO` (Map Page Overlay) inside its `BAG … EAG`,
   and places it with an `IPO` (Include Page Overlay) after `EAG`. The position comes from the
-  same step param as PRD-15's mark, converted to the page's units.
-- **FR-4** `mark: text` (the default until this PR is checked in a viewer) keeps PRD-15's
+  same step param as PRD-15's mark, converted to the page's units. Left out, the overlay sits
+  1 inch in from the top-left corner, clear of the statement's text (the text mark keeps its
+  right-aligned default).
+- **FR-4** `mark: text` (the default) keeps PRD-15's
   behavior; `mark: overlay` uses FR-1 to FR-3. The `Reprint` TLE is added either way.
 - **FR-5** `dump-afp` shows the overlay name and position for `MPO` and `IPO`, and the resource
   type for `BRS`.
@@ -96,8 +102,8 @@ referenced from every page with `MPO` and `IPO`. The reprint step can then use e
 | AC-1 | With `mark: overlay`, one inline `REPRINT` overlay, and `MPO` + `IPO` on every page | `ReprintOverlayTest.*` |
 | AC-2 | An existing resource group gets the overlay added; reprinting twice adds nothing | `existingResourceGroupGetsOverlayAdded`, `reprintingTwiceDoesNotDuplicateTheOverlay` |
 | AC-3 | `mark: text` still behaves as PRD-15 | `AfpReprintMarkTest.*` still passes |
-| AC-4 | The dump decodes the new fields | `DumpAfpTest.dumpShowsOverlayNameAndPositionForMpoAndIpo` |
-| AC-5 | The overlay shows on the page in a real viewer | Manual: Papyrus AFP Viewer screenshot in the PR |
+| AC-4 | The dump decodes the new fields | `ReprintOverlayTest.dumpShowsOverlayNameAndPositionForMpoAndIpo` |
+| AC-5 | The overlay shows on the page in a real viewer | Manual, Papyrus AFP Viewer 7.7: Find text for `REPRINT` finds 8 matches on the 8-page overlay file (placed at 1 inch from the top-left) and none on the unmarked file. The viewer can't draw the IBM font, so the match is on the text, not a rendered glyph check |
 
 ## Test plan
 
@@ -106,10 +112,15 @@ referenced from every page with `MPO` and `IPO`. The reprint step can then use e
   `reprintingTwiceDoesNotDuplicateTheOverlay`, `reprintedAfpReadsBackCleanly`,
   `originalPageFieldsAreUnchanged`
 - Unit — `OverlayWriterTest.writesBalancedOverlayResource`
-- Unit — `SplitAfpStepTest.overlayInResourceGroupSurvivesSplit`
-- Unit — `DumpAfpTest.dumpShowsOverlayNameAndPositionForMpoAndIpo`
+- Unit — `ReprintOverlayTest.dumpShowsOverlayNameAndPositionForMpoAndIpo` (the dump test lives
+  here, next to the overlay tests, not in `DumpAfpTest`)
+- Unit — `MarkReprintStepTest.afpDocumentWithOverlayStyleGetsTheReprintOverlayOnEveryPage`
+- Unit — `SplitAfpStepTest.overlayInResourceGroupSurvivesSplit` (each split document keeps the
+  overlay and its placements)
 - Manual: open a reprinted AFP document in Papyrus AFP Viewer with each `mark` setting, and
-  confirm both show "REPRINT" in the same place.
+  confirm each shows "REPRINT" on every page at its own default position: `text` near the
+  top-right corner, `overlay` 1 inch in from the top-left. Where the viewer can't draw the font,
+  check with Find text (AC-5).
 
 ## Risks and open questions
 

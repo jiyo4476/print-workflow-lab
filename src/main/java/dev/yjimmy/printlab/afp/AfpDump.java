@@ -187,6 +187,24 @@ public final class AfpDump {
                 return "!! bad TLE: " + e.getMessage();
             }
         }
+        try {
+            if (field.type() == FieldType.IPO) {
+                OverlayWriter.Placement placement = OverlayWriter.readIncludePageOverlay(
+                        field.data());
+                return quote(placement.name()) + " at x=" + placement.x() + " y=" + placement.y();
+            }
+            if (field.type() == FieldType.MPO) {
+                return OverlayWriter.readMapPageOverlay(field.data()).stream()
+                        .map(m -> quote(m.name()) + " as local ID " + m.localId())
+                        .collect(java.util.stream.Collectors.joining(", "));
+            }
+        } catch (IllegalArgumentException e) {
+            return "!! bad " + field.type().acronym() + ": " + e.getMessage();
+        }
+        if (field.type() == FieldType.BRS && OverlayWriter.resourceObjectType(field.data())
+                == OverlayWriter.OBJECT_TYPE_OVERLAY) {
+            return "overlay " + beginName(field.data());
+        }
         if (field.isBegin()) {
             return beginName(field.data());
         }

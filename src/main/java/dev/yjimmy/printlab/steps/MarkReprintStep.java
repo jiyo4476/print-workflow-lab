@@ -36,7 +36,9 @@ import org.apache.pdfbox.pdmodel.font.Standard14Fonts;
  * <p>Params: {@code text} (default {@code REPRINT}); {@code size} in points for the PDF mark
  * (default 12); {@code position} as {@code [x, y]} in inches from the top-left of the page. Left
  * out, the position is right-aligned, {@value AfpReprintMark#DEFAULT_TOP_INCHES} inch from the
- * top.
+ * top. With {@code mark: overlay} the default is 1 inch in from the top-left corner instead.
+ * {@code mark} picks how AFP pages are marked: {@code text} (default, PRD-15) or {@code overlay}
+ * (PRD-21, a page overlay defined once in the document). It doesn't change PDF marks.
  */
 public final class MarkReprintStep implements Step {
 
@@ -50,6 +52,7 @@ public final class MarkReprintStep implements Step {
     private final String text;
     private final double size;
     private final AfpReprintMark.Position position;
+    private final AfpReprintMark.Style style;
 
     public MarkReprintStep(Map<String, Object> rawParams) {
         Params params = new Params(rawParams);
@@ -58,9 +61,12 @@ public final class MarkReprintStep implements Step {
         if (size <= 0) {
             throw new IllegalArgumentException("Step param 'size' must be positive");
         }
+        this.style = style(params.string("mark", "text"));
         List<String> items = params.optionalStringList("position");
         if (items.isEmpty()) {
-            this.position = AfpReprintMark.Position.DEFAULT;
+            this.position = style == AfpReprintMark.Style.OVERLAY
+                    ? AfpReprintMark.Position.OVERLAY_DEFAULT
+                    : AfpReprintMark.Position.DEFAULT;
             return;
         }
         if (items.size() != 2) {
@@ -73,6 +79,15 @@ public final class MarkReprintStep implements Step {
             throw new IllegalArgumentException("Step param 'position' must not be negative");
         }
         this.position = new AfpReprintMark.Position(x, y);
+    }
+
+    private static AfpReprintMark.Style style(String mark) {
+        return switch (mark) {
+            case "text" -> AfpReprintMark.Style.TEXT;
+            case "overlay" -> AfpReprintMark.Style.OVERLAY;
+            default -> throw new IllegalArgumentException(
+                    "Step param 'mark' must be 'text' or 'overlay', not '" + mark + "'");
+        };
     }
 
     private static double inches(String item) {
@@ -162,7 +177,7 @@ public final class MarkReprintStep implements Step {
         }
         try (InputStream in = new BufferedInputStream(Files.newInputStream(doc.file()));
              OutputStream out2 = new BufferedOutputStream(Files.newOutputStream(out))) {
-            AfpReprintMark.mark(in, out2, parent, text, position);
+            AfpReprintMark.mark(in, out2, parent, text, position, style);
         }
     }
 

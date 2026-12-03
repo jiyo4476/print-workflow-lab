@@ -828,6 +828,6 @@ The step-by-step plan is in [`docs/PR_PLAN.md`](docs/PR_PLAN.md), with a require
       ProcessDirector
 - [x] Marionette dashboard: jobs by phase and step, document search, structure view
 - [x] Dashboard actions: reprint selected documents, retry a failed job, exception queue (PRD-17)
-- [ ] AFP reprints marked with a page overlay (PRD-21)
+- [x] AFP reprints marked with a page overlay (PRD-21)
 - [ ] Docker Compose setup
 - [ ] CI/CD: Jenkins running locally in Docker, deploying to a k3s server on ARM

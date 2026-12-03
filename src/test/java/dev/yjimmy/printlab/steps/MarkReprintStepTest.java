@@ -9,6 +9,7 @@ import dev.yjimmy.printlab.workflow.Job;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import org.apache.pdfbox.Loader;
@@ -131,6 +132,100 @@ public class MarkReprintStepTest {
         assertThat(marked.getFileName().toString()).endsWith(".afp");
         long reprintTles = reprintTles(Files.readAllBytes(marked));
         assertThat(reprintTles).isEqualTo(1);
+    }
+
+    @Test
+    public void afpDocumentWithOverlayStyleGetsTheReprintOverlayOnEveryPage() throws Exception {
+        Path afp = afpFile(tmp.resolve("a.afp"));
+        job.documents().add(new Document(1, afp, Map.of(), 1));
+        job.properties().put("parentJobId", "job-parent");
+
+        new MarkReprintStep(Map.<String, Object>of("mark", "overlay")).execute(job);
+
+        byte[] marked = Files.readAllBytes(job.documents().get(0).file());
+        List<dev.yjimmy.printlab.afp.StructuredField> fields = new ArrayList<>();
+        try (dev.yjimmy.printlab.afp.AfpReader reader = new dev.yjimmy.printlab.afp.AfpReader(
+                new java.io.ByteArrayInputStream(marked))) {
+            reader.forEachRemaining(fields::add);
+        }
+        long pages = fields.stream()
+                .filter(f -> f.type() == dev.yjimmy.printlab.afp.FieldType.BPG).count();
+        long includes = fields.stream()
+                .filter(f -> f.type() == dev.yjimmy.printlab.afp.FieldType.IPO
+                        && dev.yjimmy.printlab.afp.OverlayWriter.isReprintName(f.data()))
+                .count();
+        assertThat(pages).isGreaterThan(0);
+        assertThat(includes).as("overlay includes, one per page").isEqualTo(pages);
+        assertThat(fields.stream().filter(f -> f.type() == dev.yjimmy.printlab.afp.FieldType.MPO)
+                .count()).as("overlay maps, one per page").isEqualTo(pages);
+        assertThat(fields.stream().filter(f -> f.type() == dev.yjimmy.printlab.afp.FieldType.BMO
+                && dev.yjimmy.printlab.afp.OverlayWriter.isReprintName(f.data())).count())
+                .as("overlay definitions").isEqualTo(1);
+    }
+
+    @Test
+    public void overlayStyleWithExplicitPositionUsesIt() throws Exception {
+        Path afp = afpFile(tmp.resolve("a.afp"));
+        job.documents().add(new Document(1, afp, Map.of(), 1));
+        job.properties().put("parentJobId", "job-parent");
+
+        new MarkReprintStep(Map.<String, Object>of("mark", "overlay",
+                "position", List.of("2", "3"))).execute(job);
+
+        byte[] marked = Files.readAllBytes(job.documents().get(0).file());
+        dev.yjimmy.printlab.afp.OverlayWriter.Placement placement = firstPlacement(marked);
+        assertThat(placement.x()).as("x, 2 inches in").isEqualTo(2880);
+        assertThat(placement.y()).as("y, 3 inches down").isEqualTo(4320);
+    }
+
+    @Test
+    public void unknownMarkStyleFailsAtLoad() {
+        IllegalArgumentException e = assertThrows(IllegalArgumentException.class,
+                () -> new MarkReprintStep(Map.<String, Object>of("mark", "stamp")));
+
+        assertThat(e.getMessage()).contains("'mark' must be 'text' or 'overlay'")
+                .contains("stamp");
+    }
+
+    /** The placement of the first IPO in the AFP bytes. */
+    private static dev.yjimmy.printlab.afp.OverlayWriter.Placement firstPlacement(byte[] afp)
+            throws IOException {
+        try (dev.yjimmy.printlab.afp.AfpReader reader = new dev.yjimmy.printlab.afp.AfpReader(
+                new java.io.ByteArrayInputStream(afp))) {
+            while (reader.hasNext()) {
+                dev.yjimmy.printlab.afp.StructuredField field = reader.next();
+                if (field.type() == dev.yjimmy.printlab.afp.FieldType.IPO) {
+                    return dev.yjimmy.printlab.afp.OverlayWriter.readIncludePageOverlay(
+                            field.data());
+                }
+            }
+        }
+        throw new AssertionError("no IPO in the document");
+    }
+
+    @Test
+    public void overlayStyleWithoutPositionPlacesTheOverlayOneInchFromTopLeft() throws Exception {
+        Path afp = afpFile(tmp.resolve("a.afp"));
+        job.documents().add(new Document(1, afp, Map.of(), 1));
+        job.properties().put("parentJobId", "job-parent");
+
+        new MarkReprintStep(Map.<String, Object>of("mark", "overlay")).execute(job);
+
+        byte[] marked = Files.readAllBytes(job.documents().get(0).file());
+        dev.yjimmy.printlab.afp.OverlayWriter.Placement placement = null;
+        try (dev.yjimmy.printlab.afp.AfpReader reader = new dev.yjimmy.printlab.afp.AfpReader(
+                new java.io.ByteArrayInputStream(marked))) {
+            while (reader.hasNext() && placement == null) {
+                dev.yjimmy.printlab.afp.StructuredField field = reader.next();
+                if (field.type() == dev.yjimmy.printlab.afp.FieldType.IPO) {
+                    placement = dev.yjimmy.printlab.afp.OverlayWriter
+                            .readIncludePageOverlay(field.data());
+                }
+            }
+        }
+        assertThat(placement).isNotNull();
+        assertThat(placement.x()).as("x, 1 inch in at 1440 units per inch").isEqualTo(1440);
+        assertThat(placement.y()).as("y, 1 inch down").isEqualTo(1440);
     }
 
     @Test
