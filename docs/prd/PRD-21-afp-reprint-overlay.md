@@ -97,7 +97,7 @@ referenced from every page with `MPO` and `IPO`. The reprint step can then use e
 | AC-2 | An existing resource group gets the overlay added; reprinting twice adds nothing | `existingResourceGroupGetsOverlayAdded`, `reprintingTwiceDoesNotDuplicateTheOverlay` |
 | AC-3 | `mark: text` still behaves as PRD-15 | `AfpReprintMarkTest.*` still passes |
 | AC-4 | The dump decodes the new fields | `ReprintOverlayTest.dumpShowsOverlayNameAndPositionForMpoAndIpo` |
-| AC-5 | The overlay shows on the page in a real viewer | Manual: Papyrus AFP Viewer screenshot in the PR |
+| AC-5 | The overlay shows on the page in a real viewer | Manual, Papyrus AFP Viewer 7.7: Find text for `REPRINT` finds 8 matches on the 8-page overlay file (placed at 1 inch from the top-left) and none on the unmarked file. The viewer can't draw the IBM font, so the match is on the text, not a rendered glyph check |
 
 ## Test plan
 
