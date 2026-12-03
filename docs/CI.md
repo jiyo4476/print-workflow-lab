@@ -1,12 +1,13 @@
 # Continuous integration
 
-The pipeline is defined in [`Jenkinsfile`](../Jenkinsfile) and runs on a Jenkins controller
-that is **not** part of this repository. Jenkins runs in Docker, and builds run in pinned
+Jenkins is the project's only CI. The pipeline is defined in [`Jenkinsfile`](../Jenkinsfile) and
+runs on a Jenkins controller that is **not** part of this repository. Jenkins runs in Docker, and builds run in pinned
 containers on a `docker:dind` sidecar that Jenkins reaches over TLS at `tcp://docker:2376`.
 
 ## What a build does
 
-1. **Checkout:** clones `main` (or the `BRANCH` parameter).
+1. **Checkout:** clones the branch or pull request being built (in a plain pipeline job, `main`
+   or the `BRANCH` parameter).
 2. **Java build and tests:** `./mvnw verify` (compile, unit tests, WAR, JaCoCo gate) in
    `eclipse-temurin:21.0.13_9-jdk-noble`.
 3. **Start PostgreSQL:** starts a throwaway `postgres:17-alpine` on its own network on the dind
@@ -15,7 +16,7 @@ containers on a `docker:dind` sidecar that Jenkins reaches over TLS at `tcp://do
    in the JDK image, joined to the network. Each test gets its own schema, dropped when the tests
    finish. The container and network are removed after every build.
 5. **Dashboard tests:** `npm ci --ignore-scripts && npm test` in `node:26.13.1-alpine`.
-6. **Build image, Deploy, Smoke test** (when `DEPLOY` is on): packages the WAR into a Tomcat
+6. **Build image, Deploy, Smoke test** (`main` only, when `DEPLOY` is on): packages the WAR into a Tomcat
    image, runs it on the dind daemon at `HOST_PORT` with the [database settings](#the-apps-database),
    and waits for `/api/health` to report `UP`. The old container is stopped and kept until then;
    a failed deploy or smoke test starts it again, with the settings it had.
@@ -28,12 +29,14 @@ Jenkins LTS (JDK 21) with these plugins:
 
 - Pipeline (`workflow-aggregator`)
 - Git
+- GitHub Branch Source (`github-branch-source`)
 - Docker Pipeline (`docker-workflow`)
 - Credentials Binding (`credentials-binding`)
 - JUnit
 - Timestamper
 
-Tested with the plugin set above on Jenkins LTS with JDK 21. Other versions may work but haven't been tried.
+Tested with the plugin set above, apart from GitHub Branch Source and the multibranch job, which
+haven't been tried yet. Jenkins LTS with JDK 21; other versions may work.
 
 The Jenkins service needs `DOCKER_HOST=tcp://docker:2376`, `DOCKER_TLS_VERIFY=1` and
 `DOCKER_CERT_PATH` pointing at the client certificates. The dind container must be able to
@@ -41,27 +44,33 @@ run privileged.
 
 ## Creating the job
 
-1. New Item > **Pipeline** > name it `print-workflow-lab`.
-2. Under **Pipeline**, choose **Pipeline script from SCM**.
-3. SCM: **Git**. Repository URL: `https://github.com/jiyo4476/print-workflow-lab.git`.
-   Branch: `*/main`.
-4. Script Path: `Jenkinsfile`.
-5. Save, then **Build with Parameters** to run it once.
+1. Add the `github-status` credential (see [Credentials](#credentials)).
+2. New Item > **Multibranch Pipeline** > name it `print-workflow-lab`. Delete or disable an older
+   single-branch job first, so two jobs don't deploy the same app.
+3. **Branch Sources** > **GitHub**. Credentials: `github-status`. Repository URL:
+   `https://github.com/jiyo4476/print-workflow-lab`.
+4. Behaviours: discover branches (excluding those that are also pull requests) and pull requests
+   **from origin**. Remove pull requests from forks: a build runs the pull request's own
+   `Jenkinsfile` with access to the privileged Docker sidecar.
+5. Script Path: `Jenkinsfile`.
+6. **Scan Multibranch Pipeline Triggers:** periodically, every 5 minutes. Jenkins isn't exposed
+   to the internet, so GitHub can't send it webhooks.
 
-The job polls GitHub every five minutes (`pollSCM`). Polling starts after the first build.
+Jenkins then posts each build's result on the commit as
+`continuous-integration/jenkins/pr-merge` or `.../branch`, which is the check a pull request
+shows. Nothing builds while the Jenkins machine is off.
 
 ## Credentials
 
 The repository contains no credentials. Secrets go in the Jenkins credential store and are read
 with `withCredentials`. Never put one in `Jenkinsfile` or any file in this repository.
 
-A build that deploys needs one credential:
+| ID | Kind | Holds | Used by |
+|---|---|---|---|
+| `github-status` | Username with password | The GitHub user, and a fine-grained token for this repository with read access to contents and pull requests and read/write access to commit statuses | Scanning the repository and posting results |
+| `printlab-db` | Username with password | The deployed app's PostgreSQL user and password | The Deploy stage on `main` |
 
-| ID | Kind | Holds |
-|---|---|---|
-| `printlab-db` | Username with password | The deployed app's PostgreSQL user and password |
-
-Without it the Deploy stage fails and the running app is left as it is.
+Without `printlab-db` the Deploy stage fails and the running app is left as it is.
 
 ## The app's database
 
@@ -83,8 +92,8 @@ runs no jobs. The job list shows what is already in the database; retry and repr
 
 | Name | Default | Meaning |
 |---|---|---|
-| `BRANCH` | `main` | Branch to build |
-| `DEPLOY` | `true` | Build the image, deploy it, and smoke-test it |
+| `BRANCH` | `main` | Branch to build in a plain pipeline job; a multibranch job ignores it |
+| `DEPLOY` | `true` | On `main`: build the image, deploy it, and smoke-test it |
 | `HOST_PORT` | `8086` | Port on the dind daemon the app is published on |
 
 The app is reachable from Jenkins at `http://docker:<HOST_PORT>/`. dind publishes no ports
@@ -93,4 +102,4 @@ to the host.
 ## Keeping versions in step
 
 The JDK, Node and Tomcat versions are pinned by tag and digest in `Jenkinsfile`. Update them
-together with the repo's CI and `pom.xml`, in one PR.
+together with `pom.xml`, in one PR.
