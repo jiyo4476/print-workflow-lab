@@ -275,8 +275,11 @@ presentation text that can be reused.
   existing objects, so no existing text is edited. It needs shared page-building helpers and a
   streaming rewrite pass; see PRD-15 FR-9 to FR-13. **Later:** D, a page overlay, is planned as
   plan PR 21 ([PRD-21](prd/PRD-21-afp-reprint-overlay.md)). It reuses those helpers, and adds a
-  `mark: text | overlay` choice on the reprint step.
-- **Status:** Decided (2026-11-18) · **PR:** plan PR 15 (`feature/15-reprint-retry`)
+  `mark: text | overlay` choice on the reprint step. **PR 21:** D is added as `mark: overlay`, a
+  `REPRINT` overlay defined once in the document's resource group and placed on each page with
+  `MPO` and `IPO`. `mark: text` stays the default, so existing reprints don't change.
+- **Status:** Decided (2026-11-18) · **PR:** plan PR 15 (`feature/15-reprint-retry`); overlay in
+  plan PR 21 (`feature/21-afp-reprint-overlay`)
 
 ## PRD-17 — Dashboard actions
 

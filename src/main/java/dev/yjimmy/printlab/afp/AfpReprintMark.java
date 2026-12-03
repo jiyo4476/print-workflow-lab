@@ -66,9 +66,30 @@ public final class AfpReprintMark {
 
     private AfpReprintMark() {}
 
+    /** How the reprint is marked on each page. */
+    public enum Style {
+        /** A presentation text object with the mark on each page (PRD-15). */
+        TEXT,
+        /**
+         * A reprint page overlay, defined once in an inline resource group before the first page
+         * group and placed on every page with an MPO and an IPO (PRD-21).
+         */
+        OVERLAY
+    }
+
+    /** Marks the document with the text style, as PRD-15 does. */
+    public static void mark(InputStream in, OutputStream out, String parentJobId, String text,
+            Position position) throws IOException {
+        mark(in, out, parentJobId, text, position, Style.TEXT);
+    }
+
     /**
      * Copies the AFP document {@code in} to {@code out} with the reprint marks added. The output
      * is not closed.
+     *
+     * <p>With {@link Style#OVERLAY}, the {@value OverlayWriter#NAME} overlay is written as an
+     * inline resource group just before the document's first page group, unless the document
+     * already has it, and each page that doesn't already include it gets an MPO and an IPO.
      *
      * @param parentJobId the id of the job the reprint came from, which the TLE holds
      * @param text the mark's text, in the EBCDIC code page the generator uses
@@ -77,9 +98,11 @@ public final class AfpReprintMark {
      * @throws IOException if the input can't be read or the output can't be written
      */
     public static void mark(InputStream in, OutputStream out, String parentJobId, String text,
-            Position position) throws IOException {
+            Position position, Style style) throws IOException {
         AfpWriter writer = new AfpWriter(out);
         boolean tleWritten = false;
+        boolean overlayPresent = false;
+        boolean overlayDone = style == Style.TEXT;
         List<Piece> page = null;
         try (AfpReader reader = new AfpReader(in)) {
             while (reader.hasNext()) {
@@ -87,12 +110,31 @@ public final class AfpReprintMark {
                 if (page != null) {
                     page.add(Piece.read(field));
                     if (field.type() == FieldType.EPG) {
-                        for (Piece piece : markPage(page, text, position)) {
+                        for (Piece piece : style == Style.TEXT
+                                ? markPage(page, text, position)
+                                : markPageWithOverlay(page, position)) {
                             piece.writeTo(writer);
                         }
                         page = null;
                     }
                     continue;
+                }
+                // The overlay goes into the document's first resource group, just before its ERG,
+                // or in a new group before the first page group if there is none.
+                if (!overlayDone && field.type() == FieldType.ERG) {
+                    if (!overlayPresent) {
+                        OverlayWriter.writeResource(writer, text);
+                    }
+                    overlayDone = true;
+                } else if (!overlayDone && (field.type() == FieldType.BNG
+                        || field.type() == FieldType.BPG)) {
+                    if (!overlayPresent) {
+                        OverlayWriter.writeResourceGroup(writer, text);
+                    }
+                    overlayDone = true;
+                }
+                if (OverlayWriter.beginsOverlay(field)) {
+                    overlayPresent = true;
                 }
                 if (field.type() == FieldType.BPG) {
                     page = new ArrayList<>();
@@ -167,6 +209,52 @@ public final class AfpReprintMark {
         marked.add(end, Piece.of(FieldType.BPT, new byte[0]));
         marked.add(end + 1, Piece.of(FieldType.PTX, ptoca));
         marked.add(end + 2, Piece.of(FieldType.EPT, new byte[0]));
+        return marked;
+    }
+
+    /**
+     * The page with the reprint overlay mapped and included: an MPO inside its environment group,
+     * and an IPO after the group. A page that already includes the overlay is returned as it is.
+     */
+    private static List<Piece> markPageWithOverlay(List<Piece> page, Position position) {
+        PageBuilder.PageSize size = pageSize(page);
+        int bagStart = indexOf(page, FieldType.BAG, 0);
+        if (bagStart < 0) {
+            throw new IllegalStateException("a page has no environment group (BAG), so the reprint"
+                    + " overlay has nowhere to be mapped");
+        }
+        int bagEnd = indexOf(page, FieldType.EAG, bagStart);
+        if (bagEnd < 0) {
+            throw new IllegalStateException("a page's environment group is not ended (EAG)");
+        }
+        for (Piece piece : page) {
+            if (piece.type() == FieldType.IPO && OverlayWriter.isReprintName(piece.bytes())) {
+                return page;
+            }
+        }
+
+        double xInches = position.x() != null ? position.x()
+                : size.width() / size.xUnitsPerInch() - RIGHT_MARGIN_INCHES;
+        int x = (int) Math.round(xInches * size.xUnitsPerInch());
+        int y = (int) Math.round(position.y() * size.yUnitsPerInch());
+        // The overlay is 2 by 0.5 inches, in its own units; the page's units may differ.
+        double overlayUnitsPerInch = PageBuilder.UNITS_PER_10_INCHES / 10.0;
+        int overlayWidth = (int) Math.round(OverlayWriter.WIDTH / overlayUnitsPerInch
+                * size.xUnitsPerInch());
+        int overlayHeight = (int) Math.round(OverlayWriter.HEIGHT / overlayUnitsPerInch
+                * size.yUnitsPerInch());
+        if (x < 0 || y < 0 || x + overlayWidth > size.width()
+                || y + overlayHeight > size.height()) {
+            throw new IllegalStateException("the reprint overlay at (" + xInches + ", "
+                    + position.y() + ") inches falls off the page");
+        }
+
+        List<Piece> marked = new ArrayList<>(page);
+        marked.add(bagEnd, Piece.of(FieldType.MPO,
+                OverlayWriter.mapPageOverlay(OverlayWriter.NAME, OverlayWriter.LOCAL_ID)));
+        // The EAG has moved one place along, so the IPO goes two places past the MPO's slot.
+        marked.add(bagEnd + 2, Piece.of(FieldType.IPO,
+                OverlayWriter.includePageOverlay(OverlayWriter.NAME, x, y)));
         return marked;
     }
 

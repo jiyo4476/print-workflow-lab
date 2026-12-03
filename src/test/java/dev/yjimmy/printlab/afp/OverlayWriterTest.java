@@ -1,0 +1,53 @@
+package dev.yjimmy.printlab.afp;
+
+import static org.assertj.core.api.Assertions.assertThat;
+
+import java.io.ByteArrayInputStream;
+import java.io.ByteArrayOutputStream;
+import java.io.IOException;
+import java.util.ArrayList;
+import java.util.List;
+import org.junit.Test;
+
+public class OverlayWriterTest {
+
+    @Test
+    public void writesBalancedOverlayResource() throws IOException {
+        ByteArrayOutputStream out = new ByteArrayOutputStream();
+        AfpWriter afp = new AfpWriter(out);
+        OverlayWriter.writeResourceGroup(afp, OverlayWriter.NAME);
+        afp.flush();
+
+        StringBuilder dump = new StringBuilder();
+        int problems;
+        try (var in = new ByteArrayInputStream(out.toByteArray())) {
+            problems = new AfpDump().dump(in, dump);
+        }
+
+        assertThat(problems).as(dump.toString()).isZero();
+        List<FieldType> types = new ArrayList<>();
+        try (AfpReader reader = new AfpReader(new ByteArrayInputStream(out.toByteArray()))) {
+            reader.forEachRemaining(f -> types.add(f.type()));
+        }
+        assertThat(types).containsSubsequence(FieldType.BRG, FieldType.BRS, FieldType.BMO,
+                FieldType.BAG, FieldType.MCF, FieldType.PGD, FieldType.PTD, FieldType.EAG,
+                FieldType.PTX, FieldType.EMO, FieldType.ERS, FieldType.ERG);
+    }
+
+    @Test
+    public void mapPageOverlayRoundTripsThroughReadMapPageOverlay() {
+        byte[] data = OverlayWriter.mapPageOverlay(OverlayWriter.NAME, OverlayWriter.LOCAL_ID);
+
+        assertThat(OverlayWriter.readMapPageOverlay(data))
+                .containsExactly(new OverlayWriter.Mapping(OverlayWriter.NAME,
+                        OverlayWriter.LOCAL_ID));
+    }
+
+    @Test
+    public void includePageOverlayRoundTripsItsOrigin() {
+        byte[] data = OverlayWriter.includePageOverlay(OverlayWriter.NAME, 1440, 48);
+
+        assertThat(OverlayWriter.readIncludePageOverlay(data))
+                .isEqualTo(new OverlayWriter.Placement(OverlayWriter.NAME, 1440, 48));
+    }
+}

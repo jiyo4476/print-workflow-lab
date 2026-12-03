@@ -96,7 +96,7 @@ referenced from every page with `MPO` and `IPO`. The reprint step can then use e
 | AC-1 | With `mark: overlay`, one inline `REPRINT` overlay, and `MPO` + `IPO` on every page | `ReprintOverlayTest.*` |
 | AC-2 | An existing resource group gets the overlay added; reprinting twice adds nothing | `existingResourceGroupGetsOverlayAdded`, `reprintingTwiceDoesNotDuplicateTheOverlay` |
 | AC-3 | `mark: text` still behaves as PRD-15 | `AfpReprintMarkTest.*` still passes |
-| AC-4 | The dump decodes the new fields | `DumpAfpTest.dumpShowsOverlayNameAndPositionForMpoAndIpo` |
+| AC-4 | The dump decodes the new fields | `ReprintOverlayTest.dumpShowsOverlayNameAndPositionForMpoAndIpo` |
 | AC-5 | The overlay shows on the page in a real viewer | Manual: Papyrus AFP Viewer screenshot in the PR |
 
 ## Test plan
@@ -106,8 +106,11 @@ referenced from every page with `MPO` and `IPO`. The reprint step can then use e
   `reprintingTwiceDoesNotDuplicateTheOverlay`, `reprintedAfpReadsBackCleanly`,
   `originalPageFieldsAreUnchanged`
 - Unit — `OverlayWriterTest.writesBalancedOverlayResource`
-- Unit — `SplitAfpStepTest.overlayInResourceGroupSurvivesSplit`
-- Unit — `DumpAfpTest.dumpShowsOverlayNameAndPositionForMpoAndIpo`
+- Unit — `ReprintOverlayTest.dumpShowsOverlayNameAndPositionForMpoAndIpo` (the dump test lives
+  here, next to the overlay tests, not in `DumpAfpTest`)
+- Unit — `MarkReprintStepTest.afpDocumentWithOverlayStyleGetsTheReprintOverlayOnEveryPage`
+- Not yet written: `SplitAfpStepTest.overlayInResourceGroupSurvivesSplit`. The split step's
+  handling of the overlay resource is still to be checked.
 - Manual: open a reprinted AFP document in Papyrus AFP Viewer with each `mark` setting, and
   confirm both show "REPRINT" in the same place.
 
