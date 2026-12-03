@@ -110,6 +110,8 @@
       this.stopListening();
       if (this.controller) this.controller.destroy();
       this.controller = null;
+      if (this.actions) this.actions.destroy();
+      this.actions = null;
     },
 
     /**
@@ -170,10 +172,32 @@
       this.endFeature();
       this.setPage('Job ' + id, 'jobs', false);
       this.selectedJobId = id;
-      const controller = (this.controller = new PrintLab.JobDetailController({ id }));
+      const controller = (this.controller = new PrintLab.JobDetailController({
+        id, timers: this.getOption('timers'),
+      }));
+      const actions = (this.actions = new PrintLab.ActionsController({
+        confirm: this.getOption('confirm'),
+      }));
+      let page = null;
 
       this.listenTo(controller, 'loaded', ({ job, documents, documentsTotal, steps }) => {
-        this.showMain(new PrintLab.JobDetailView({ model: job, documents, documentsTotal, steps }));
+        page = new PrintLab.JobDetailView({
+          model: job, documents, documentsTotal, steps, actionState: actions.state,
+        });
+        this.listenTo(page, 'retry:job', () => actions.retry(id));
+        this.showMain(page);
+        controller.watch();
+      });
+      this.listenTo(actions, 'retried', () => controller.awaitRetry());
+      this.listenTo(controller, 'retry:started', () => {
+        actions.state.set({ waiting: false, message: null });
+      });
+      this.listenTo(controller, 'documents:changed', (total) => page.refreshDocuments(total));
+      this.listenTo(controller, 'refreshed', () => actions.state.set({ stale: null }));
+      this.listenTo(controller, 'stale', (xhr) => {
+        actions.state.set({
+          stale: PrintLab.describeFailure('the latest state', xhr) + ' Trying again.',
+        });
       });
       this.listenTo(controller, 'error', (xhr) => {
         this.showError(PrintLab.describeFailure('job ' + id, xhr), () => {

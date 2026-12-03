@@ -114,6 +114,24 @@
       return { queues, active: this.queue, showJob: this.showsJob() };
     },
 
+    /**
+     * The documents changed: redraws the tabs and rows. The chosen queue stays chosen (All, if
+     * no document is in it any more), and a focused tab keeps the focus.
+     */
+    refresh() {
+      const focused = this.el.ownerDocument.activeElement;
+      const hadFocus = this.el.contains(focused) && focused.classList.contains('queue-tab');
+      const focusedQueue = hadFocus ? focused.getAttribute('data-queue') : null;
+      if (this.queue && !this.collection.findWhere({ queue: this.queue })) {
+        this.queue = '';
+        this.removeFilter();
+      }
+      this.render();
+      if (!hadFocus) return;
+      const tabs = Array.from(this.el.querySelectorAll('.queue-tab'));
+      (tabs.find((tab) => tab.getAttribute('data-queue') === focusedQueue) || tabs[0]).focus();
+    },
+
     /** Filters the rows to one queue ('' for all). The tabs are re-marked, not re-rendered. */
     selectQueue(event) {
       const queue = event.currentTarget.getAttribute('data-queue') || '';
