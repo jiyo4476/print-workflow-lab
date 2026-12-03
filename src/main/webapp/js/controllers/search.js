@@ -20,7 +20,7 @@
       this.request = null;
     },
 
-    /** Runs one page of a search: {@code criteria} is {property, value, offset}. */
+    /** Runs one page of a search: {@code criteria} is {property, value, offset} or {queue, offset}. */
     search(criteria) {
       const token = ++this.token;
       if (this.request) this.request.abort();

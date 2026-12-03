@@ -19,7 +19,8 @@
         '<h1><%- title %></h1>' +
         '<nav class="shell-nav" aria-label="Main">' +
           '<a href="#jobs" data-section="jobs">Jobs</a> ' +
-          '<a href="#search" data-section="search">Search</a>' +
+          '<a href="#search" data-section="search">Search</a> ' +
+          '<a href="#exceptions" data-section="exceptions">Exceptions</a>' +
         '</nav>' +
         '<div class="shell-health"></div>' +
       '</header>' +
@@ -32,8 +33,8 @@
     },
 
     /**
-     * Marks the nav link for {@code section} ('jobs', 'search' or null) as active. It is the
-     * current page only when {@code isPage}; a job's detail is inside Jobs but is not the list.
+     * Marks the nav link for {@code section} ('jobs', 'search', 'exceptions' or null) as
+     * active. It is the current page only when {@code isPage}; a job's detail is inside Jobs but is not the list.
      */
     setSection(section, isPage) {
       this.el.querySelectorAll('.shell-nav a').forEach((link) => {
@@ -255,10 +256,25 @@
         ? params.get('property')
         : PrintLab.SEARCH_PROPERTIES[0];
       const value = params.get('value') || '';
-      const offset = Math.max(0, parseInt(params.get('offset') || '0', 10) || 0);
-      const criteria = value ? { property, value, offset } : null;
+      const offset = this.offsetFrom(params);
       this.setPage(value ? 'Search: ' + value : 'Search', 'search', true);
+      this.showDocumentList(value ? { property, value, offset } : null, 'search results');
+    },
 
+    /** Documents in the exception queue of every job. {@code query} may hold the offset. */
+    showExceptions(query) {
+      this.endFeature();
+      const offset = this.offsetFrom(new URLSearchParams(query || ''));
+      this.setPage('Exceptions', 'exceptions', true);
+      this.showDocumentList({ queue: PrintLab.EXCEPTIONS_QUEUE, offset }, 'exceptions');
+    },
+
+    offsetFrom(params) {
+      return Math.max(0, parseInt(params.get('offset') || '0', 10) || 0);
+    },
+
+    /** One page of documents from across jobs: a search's results, or a queue. */
+    showDocumentList(criteria, what) {
       const controller = (this.controller = new PrintLab.SearchController());
       const page = new PrintLab.SearchPage({
         criteria, limit: PrintLab.SEARCH_PAGE_SIZE, loading: Boolean(criteria),
@@ -276,7 +292,12 @@
         }
       });
       this.listenTo(view, 'page:change', (newOffset) => {
-        this.navigateSearch(criteria.property, criteria.value, newOffset);
+        if (criteria.queue) {
+          this.router.navigate('exceptions' + (newOffset ? '?offset=' + newOffset : ''),
+            { trigger: true });
+        } else {
+          this.navigateSearch(criteria.property, criteria.value, newOffset);
+        }
       });
       this.listenTo(view, 'retry', () => {
         page.set({ error: null, loading: true });
@@ -288,7 +309,7 @@
       this.listenTo(controller, 'error', (xhr, failed) => {
         page.set({
           criteria: failed,
-          error: PrintLab.describeFailure('search results', xhr),
+          error: PrintLab.describeFailure(what, xhr),
           loading: false,
         });
       });

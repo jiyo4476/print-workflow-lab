@@ -19,7 +19,7 @@ describe('DashboardApp', () => {
     const root = window.document.getElementById('app');
     assert.equal(root.querySelector('h1').textContent, 'Print Workflow Lab');
     const links = [...root.querySelectorAll('.shell-nav a')].map((a) => a.getAttribute('href'));
-    assert.deepEqual(links, ['#jobs', '#search']);
+    assert.deepEqual(links, ['#jobs', '#search', '#exceptions']);
     assert.ok(root.querySelector('.shell-main .jobs-list'), 'the default route is the jobs list');
   });
 

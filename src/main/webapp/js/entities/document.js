@@ -1,6 +1,7 @@
 /*
  * Documents, as the API returns them. A job's documents come from GET api/jobs/{id}/documents;
- * a search across jobs comes from GET api/documents?property=&value=&limit=&offset= (PRD-14).
+ * a search across jobs comes from GET api/documents?property=&value=&limit=&offset= (PRD-14),
+ * and the exception queue from GET api/documents?queue=exceptions&limit=&offset=.
  */
 (function (root) {
   'use strict';
@@ -10,6 +11,9 @@
 
   /** The page size of a document search (PRD-14 FR-4 and the dashboard's paging). */
   PrintLab.SEARCH_PAGE_SIZE = 50;
+
+  /** The queue the statement workflows route problem documents to. */
+  PrintLab.EXCEPTIONS_QUEUE = 'exceptions';
 
   /** The most documents the job detail asks for at once (the API's cap). */
   PrintLab.JOB_DOCUMENT_LIMIT = 500;
@@ -43,8 +47,8 @@
   });
 
   /**
-   * A search across jobs. {@code criteria} is {property, value, offset}, set by the controller
-   * before each fetch; the page size is {@link PrintLab.SEARCH_PAGE_SIZE}.
+   * A search across jobs. {@code criteria} is {property, value, offset} or {queue, offset}, set
+   * by the controller before each fetch; the page size is {@link PrintLab.SEARCH_PAGE_SIZE}.
    */
   PrintLab.DocumentCollection = Backbone.Collection.extend({
     model: PrintLab.Document,
@@ -52,8 +56,12 @@
     url() {
       const c = this.criteria || {};
       const params = new URLSearchParams();
-      params.set('property', c.property || '');
-      params.set('value', c.value || '');
+      if (c.queue) {
+        params.set('queue', c.queue);
+      } else {
+        params.set('property', c.property || '');
+        params.set('value', c.value || '');
+      }
       params.set('limit', String(PrintLab.SEARCH_PAGE_SIZE));
       params.set('offset', String(c.offset || 0));
       return 'api/documents?' + params.toString();
