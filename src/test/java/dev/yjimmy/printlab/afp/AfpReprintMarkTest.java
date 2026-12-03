@@ -119,6 +119,22 @@ public class AfpReprintMarkTest {
     }
 
     @Test
+    public void markingAgainKeepsOneReprintTle() throws IOException {
+        byte[] once = mark(generated(2, 3));
+        ByteArrayOutputStream out = new ByteArrayOutputStream();
+        AfpReprintMark.mark(new ByteArrayInputStream(once), out, PARENT, "REPRINT",
+                AfpReprintMark.Position.DEFAULT);
+
+        List<Tle> tles = fields(out.toByteArray()).stream()
+                .filter(f -> f.type() == FieldType.TLE)
+                .map(TleDecoder::decode)
+                .filter(t -> t.name().equals("Reprint"))
+                .toList();
+        assertThat(tles).hasSize(1);
+        assertThat(tles.get(0).value()).isEqualTo(PARENT);
+    }
+
+    @Test
     public void everyPageGetsOneReprintTextObject() throws IOException {
         byte[] original = generated(3, 7);
         int pages = count(fields(original), FieldType.BPG);

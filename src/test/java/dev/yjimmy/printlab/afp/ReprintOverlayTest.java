@@ -1,6 +1,7 @@
 package dev.yjimmy.printlab.afp;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.junit.Assert.assertThrows;
 
 import dev.yjimmy.printlab.testdata.StatementAfpGenerator;
 import dev.yjimmy.printlab.testdata.StatementDataGenerator;
@@ -28,6 +29,26 @@ public class ReprintOverlayTest {
         AfpReprintMark.mark(new ByteArrayInputStream(afp), out, PARENT, OverlayWriter.NAME,
                 AfpReprintMark.Position.DEFAULT, AfpReprintMark.Style.OVERLAY);
         return out.toByteArray();
+    }
+
+    private static byte[] markOverlayAt(byte[] afp, AfpReprintMark.Position position)
+            throws IOException {
+        ByteArrayOutputStream out = new ByteArrayOutputStream();
+        AfpReprintMark.mark(new ByteArrayInputStream(afp), out, PARENT, OverlayWriter.NAME,
+                position, AfpReprintMark.Style.OVERLAY);
+        return out.toByteArray();
+    }
+
+    /** Whether a field is a Reprint TLE. */
+    private static boolean isReprintTle(StructuredField field) {
+        if (field.type() != FieldType.TLE) {
+            return false;
+        }
+        try {
+            return "Reprint".equals(TleDecoder.decode(field).name());
+        } catch (IllegalArgumentException e) {
+            return false;
+        }
     }
 
     private static List<StructuredField> fields(byte[] afp) throws IOException {
@@ -81,8 +102,8 @@ public class ReprintOverlayTest {
         assertThat(count(marked, FieldType.BRG)).as("resource groups").isEqualTo(1);
         int overlay = indexOfNamed(marked, FieldType.BMO);
         int erg = indexOf(marked, FieldType.ERG);
-        assertThat(overlay).isGreaterThan(0);
-        assertThat(overlay).isLessThan(erg);
+        assertThat(overlay).as("overlay definition").isGreaterThan(indexOf(marked, FieldType.BRG));
+        assertThat(overlay).as("overlay definition, before the group's ERG").isLessThan(erg);
     }
 
     @Test
@@ -112,9 +133,13 @@ public class ReprintOverlayTest {
 
         List<StructuredField> twice = fields(out.toByteArray());
 
-        assertThat(countNamed(twice, FieldType.BMO)).isEqualTo(1);
-        assertThat(countNamed(twice, FieldType.IPO))
+        assertThat(countNamed(twice, FieldType.BMO)).as("overlay definitions").isEqualTo(1);
+        assertThat(count(twice, FieldType.MPO)).as("page maps")
                 .isEqualTo(count(twice, FieldType.BPG));
+        assertThat(countNamed(twice, FieldType.IPO)).as("page includes")
+                .isEqualTo(count(twice, FieldType.BPG));
+        assertThat(twice.stream().filter(ReprintOverlayTest::isReprintTle).count())
+                .as("Reprint TLEs").isEqualTo(1);
     }
 
     @Test
@@ -131,17 +156,32 @@ public class ReprintOverlayTest {
     @Test
     public void originalPageFieldsAreUnchanged() throws IOException {
         List<StructuredField> original = fields(generated(2, 3));
+        assertThat(count(original, FieldType.BRG)).as("no resource group to start with").isZero();
         List<StructuredField> marked = fields(markOverlay(generated(2, 3)));
 
-        // Every original field appears in the marked document, in the same order, with the same
-        // type and data. The inserted overlay fields are the only extras.
-        int next = 0;
+        // Take out what the mark inserts: the overlay resource with its group, the MPO and IPO,
+        // and the Reprint TLE. What is left must be the original, field for field.
+        List<StructuredField> rest = new ArrayList<>();
+        boolean inOverlay = false;
         for (StructuredField field : marked) {
-            if (next < original.size() && same(field, original.get(next))) {
-                next++;
+            if (field.type() == FieldType.BRS && OverlayWriter.isReprintName(field.data())) {
+                inOverlay = true;
             }
+            if (inOverlay) {
+                inOverlay = field.type() != FieldType.ERS;
+                continue;
+            }
+            if (field.type() == FieldType.MPO || field.type() == FieldType.IPO
+                    || field.type() == FieldType.BRG || field.type() == FieldType.ERG
+                    || isReprintTle(field)) {
+                continue;
+            }
+            rest.add(field);
         }
-        assertThat(next).as("original fields found in order").isEqualTo(original.size());
+        assertThat(rest).as("fields left after removing the mark").hasSameSizeAs(original);
+        for (int i = 0; i < original.size(); i++) {
+            assertThat(same(rest.get(i), original.get(i))).as("field %d", i).isTrue();
+        }
     }
 
     @Test
@@ -156,6 +196,45 @@ public class ReprintOverlayTest {
                 .contains("\"REPRINT\" as local ID " + OverlayWriter.LOCAL_ID)
                 .contains("IPO")
                 .contains("\"REPRINT\" at x=");
+    }
+
+    @Test
+    public void overlayRunningOffThePageFailsTheMark() throws IOException {
+        // On the 8.5 inch page (12240 units), an overlay 9 inches in starts past the edge.
+        IllegalStateException e = assertThrows(IllegalStateException.class,
+                () -> markOverlayAt(generated(1, 5),
+                        new AfpReprintMark.Position(9.0, 1.0)));
+
+        assertThat(e.getMessage()).contains("falls off the page");
+    }
+
+    @Test
+    public void overlayEndingExactlyAtTheRightEdgeIsPlaced() throws IOException {
+        // 6.5 inches in, the 2-inch overlay ends at 8.5 inches: the page edge, not past it.
+        byte[] marked = markOverlayAt(generated(1, 5), new AfpReprintMark.Position(6.5, 1.0));
+
+        StructuredField include = fields(marked).stream()
+                .filter(f -> f.type() == FieldType.IPO).findFirst().orElseThrow();
+        assertThat(OverlayWriter.readIncludePageOverlay(include.data()).x()).isEqualTo(9_360);
+    }
+
+    @Test
+    public void pageWithoutEnvironmentGroupFailsTheMark() throws IOException {
+        ByteArrayOutputStream out = new ByteArrayOutputStream();
+        AfpWriter afp = new AfpWriter(out);
+        afp.begin(FieldType.BDT, "RUN");
+        afp.begin(FieldType.BNG, "S0000001");
+        afp.begin(FieldType.BPG, "P0000001");
+        afp.write(FieldType.PGD, PageBuilder.pageDescriptor(12_240, 15_840));
+        afp.end(FieldType.EPG);
+        afp.end(FieldType.ENG);
+        afp.end(FieldType.EDT);
+        afp.flush();
+
+        IllegalStateException e = assertThrows(IllegalStateException.class,
+                () -> markOverlayAt(out.toByteArray(), AfpReprintMark.Position.DEFAULT));
+
+        assertThat(e.getMessage()).contains("environment group");
     }
 
     private static boolean same(StructuredField a, StructuredField b) {

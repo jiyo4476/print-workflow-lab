@@ -1,6 +1,7 @@
 package dev.yjimmy.printlab.afp;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.junit.Assert.assertThrows;
 
 import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
@@ -41,6 +42,30 @@ public class OverlayWriterTest {
         assertThat(OverlayWriter.readMapPageOverlay(data))
                 .containsExactly(new OverlayWriter.Mapping(OverlayWriter.NAME,
                         OverlayWriter.LOCAL_ID));
+    }
+
+    @Test
+    public void includePageOverlayKeepsOriginsBeyondSixteenBits() {
+        byte[] data = OverlayWriter.includePageOverlay(OverlayWriter.NAME, 40_000, -40_000);
+
+        assertThat(OverlayWriter.readIncludePageOverlay(data))
+                .isEqualTo(new OverlayWriter.Placement(OverlayWriter.NAME, 40_000, -40_000));
+    }
+
+    @Test
+    public void includePageOverlayRoundTripsTheThreeByteLimits() {
+        byte[] data = OverlayWriter.includePageOverlay(OverlayWriter.NAME, 8_388_607, -8_388_608);
+
+        assertThat(OverlayWriter.readIncludePageOverlay(data))
+                .isEqualTo(new OverlayWriter.Placement(OverlayWriter.NAME, 8_388_607, -8_388_608));
+    }
+
+    @Test
+    public void includePageOverlayRejectsAnOriginPastTheThreeByteLimit() {
+        IllegalArgumentException e = assertThrows(IllegalArgumentException.class,
+                () -> OverlayWriter.includePageOverlay(OverlayWriter.NAME, 8_388_608, 0));
+
+        assertThat(e.getMessage()).contains("8388608").contains("8388607");
     }
 
     @Test

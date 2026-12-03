@@ -206,10 +206,14 @@ public final class OverlayWriter {
             (byte) OBJECT_TYPE_OVERLAY, 0, 0, 0, 0, 0, 0, 0};
     }
 
+    /** The IPO origin is a 3-byte signed value. */
+    private static final int MIN_ORIGIN = -(1 << 23);
+    private static final int MAX_ORIGIN = (1 << 23) - 1;
+
     private static int checkedOrigin(int value, String axis) {
-        if (value < Short.MIN_VALUE || value > Short.MAX_VALUE) {
+        if (value < MIN_ORIGIN || value > MAX_ORIGIN) {
             throw new IllegalArgumentException("the overlay's " + axis + " origin " + value
-                    + " is outside the IPO range -32768 to 32767");
+                    + " is outside the IPO range " + MIN_ORIGIN + " to " + MAX_ORIGIN);
         }
         return value;
     }

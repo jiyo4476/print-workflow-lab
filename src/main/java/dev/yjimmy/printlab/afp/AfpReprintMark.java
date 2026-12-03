@@ -20,7 +20,8 @@ import java.util.OptionalInt;
  * top-left corner, converted with the page's own units from its PGD.
  *
  * <p>The document is streamed one field at a time, and one page at a time is held in memory.
- * Every field other than the ones inserted is copied byte for byte.
+ * Every field other than the ones inserted is copied byte for byte, except a Reprint TLE from an
+ * earlier mark, which is replaced by this one.
  */
 public final class AfpReprintMark {
 
@@ -143,6 +144,11 @@ public final class AfpReprintMark {
                     page.add(Piece.read(field));
                     continue;
                 }
+                if (isReprintTle(field)) {
+                    // An earlier reprint's TLE is replaced, not copied, so a document marked again
+                    // carries one Reprint TLE, with this job's parent.
+                    continue;
+                }
                 writer.write(field);
                 if (field.type() == FieldType.BNG && !tleWritten) {
                     writer.write(FieldType.TLE, TleEncoder.encode(REPRINT_TLE_NAME, parentJobId));
@@ -158,6 +164,18 @@ public final class AfpReprintMark {
                     + " the Reprint TLE");
         }
         writer.flush();
+    }
+
+    /** Whether a field is a Reprint TLE, which the mark replaces with this job's own. */
+    private static boolean isReprintTle(StructuredField field) {
+        if (field.type() != FieldType.TLE) {
+            return false;
+        }
+        try {
+            return REPRINT_TLE_NAME.equals(TleDecoder.decode(field).name());
+        } catch (IllegalArgumentException e) {
+            return false;
+        }
     }
 
     /** The page's pieces with the mark added, in the order they are to be written. */
