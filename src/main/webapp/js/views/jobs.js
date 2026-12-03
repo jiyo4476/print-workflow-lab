@@ -322,8 +322,9 @@
   });
 
   /**
-   * A job's page: header, actions (when given the actions' state), properties, the step timeline
-   * and documents. Triggers 'retry:job'.
+   * A job's page: header, properties, the step timeline and documents. Given the actions' state
+   * and selection, it also has Retry and Reprint, and triggers 'retry:job', 'document:toggle',
+   * 'reprint:documents' and 'selection:clear'.
    */
   PrintLab.JobDetailView = Marionette.View.extend({
     className: 'job-detail',
@@ -337,17 +338,22 @@
       '<section><h3>Steps</h3><div class="region-steps"></div></section>' +
       '<section><h3>Documents</h3>' +
         '<p class="muted documents-note"><%- documentsNote %></p>' +
+        '<div class="region-reprint"></div>' +
         '<div class="region-documents"></div></section>'
     ),
     regions: {
       header: '.region-header',
       actions: '.region-actions',
+      reprint: '.region-reprint',
       properties: '.region-properties',
       steps: '.region-steps',
       documents: '.region-documents',
     },
     childViewTriggers: {
       'retry:job': 'retry:job',
+      'document:toggle': 'document:toggle',
+      'reprint:documents': 'reprint:documents',
+      'selection:clear': 'selection:clear',
     },
     templateContext() {
       return { id: this.model.id, documentsNote: this.documentsNote() };
@@ -378,8 +384,14 @@
       }
       this.showChildView('properties', new PrintLab.JobPropertiesView({ model: this.model }));
       this.showChildView('steps', new PrintLab.StepsView({ collection: this.getOption('steps') }));
+      const selection = this.getOption('selection');
+      if (selection) {
+        this.showChildView('reprint', new PrintLab.ReprintBarView({
+          model: actionState, selection,
+        }));
+      }
       this.showChildView('documents', new PrintLab.DocumentsView({
-        collection: this.getOption('documents'),
+        collection: this.getOption('documents'), selection, actionState,
       }));
     },
   });

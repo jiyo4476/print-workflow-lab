@@ -224,4 +224,140 @@ describe('dashboard actions', () => {
 
     assert.equal(page.timers.pending.size, 0);
   });
+
+  const done = { ...completeJob, documentCount: 3 };
+  const three = [1, 2, 3].map((id) => ({ ...documents[0], id, sequence: id }));
+  const REPRINT = 'api/documents/reprint';
+
+  /** job-1's page, complete, with three documents. */
+  function openDocuments(options) {
+    const page = openJob({ ...done, state: 'PROCESSING' }, options);
+    page.timers.run();
+    page.answer(done, three);
+    page.box = (id) => page.main().querySelector('.select-document[value="' + id + '"]');
+    page.reprintButton = () => page.main().querySelector('.reprint');
+    page.reprints = () => page.posts().filter((r) => r.url === REPRINT);
+    return page;
+  }
+
+  it('reprintSendsSelectedIdsOnly', () => {
+    const page = openDocuments();
+    assert.equal(page.reprintButton().disabled, true, 'nothing is ticked yet');
+
+    page.box(3).click();
+    page.box(1).click();
+    page.box(2).click();
+    page.box(2).click();
+    assert.match(page.main().querySelector('.selection-count').textContent, /2 documents/);
+    page.reprintButton().click();
+
+    assert.match(page.asked[0], /Reprint 2 documents from job job-1/);
+    const sent = page.reprints()[0].options;
+    assert.deepEqual(JSON.parse(sent.data), { documentIds: [1, 3] });
+    assert.equal(sent.contentType, 'application/json');
+    assert.match(sent.headers['Idempotency-Key'], /^[0-9a-f]{32}$/);
+    assert.equal(page.reprintButton().disabled, true);
+    assert.equal(page.box(1).disabled, true, 'the selection is fixed while it is sent');
+    page.reprintButton().click();
+    assert.equal(page.reprints().length, 1);
+  });
+
+  it('declinedReprintSendsNothing', () => {
+    const page = openDocuments({ confirm: () => false });
+    page.box(1).click();
+
+    page.reprintButton().click();
+
+    assert.equal(page.reprints().length, 0);
+    assert.equal(page.box(1).checked, true);
+  });
+
+  it('successfulReprintRefreshesJobsAndNavigatesToChild', () => {
+    const page = openDocuments();
+    page.box(2).click();
+    page.reprintButton().click();
+
+    page.reprints()[0].respond({ jobId: 'job-2', parentJobId: 'job-1', documents: 1 });
+
+    assert.equal(page.window.location.hash, '#jobs/job-2');
+    page.open('api/jobs/job-2')[0].respond({ ...done, id: 'job-2', state: 'PROCESSING' });
+    page.open('api/jobs/job-2/documents?limit=500')[0].respond([], { 'X-Total-Count': '0' });
+    assert.match(page.main().querySelector('h2').textContent, /job-2/);
+    assert.match(page.main().querySelector('.action-message').textContent,
+      /Reprint of 1 document from job job-1/);
+    assert.equal(page.timers.pending.size, 1, 'the child is watched until it finishes');
+
+    page.app.router.navigate('jobs', { trigger: true });
+    assert.equal(page.ajax.requests.filter((r) => r.url.startsWith('api/jobs?')).length, 1, 'the jobs list is loaded afresh');
+  });
+
+  it('showsReprintErrorByTheButtonAndKeepsTheSelection', () => {
+    const page = openDocuments();
+    page.box(1).click();
+    page.reprintButton().click();
+
+    page.reprints()[0].xhr.responseJSON = { error: 'no input devices are running' };
+    page.reprints()[0].fail(503);
+
+    const errors = page.main().querySelectorAll('.action-error');
+    assert.equal(errors.length, 1);
+    assert.equal(errors[0].textContent,
+      'Could not reprint: no input devices are running (HTTP 503).');
+    assert.ok(errors[0].closest('.reprint-bar'));
+    assert.equal(page.box(1).checked, true);
+    assert.equal(page.reprintButton().disabled, false);
+  });
+
+  it('repeatingAReprintWithNoAnswerReusesItsKey', () => {
+    const page = openDocuments();
+    const key = (n) => page.reprints()[n].options.headers['Idempotency-Key'];
+    page.box(1).click();
+    page.reprintButton().click();
+    page.reprints()[0].fail(0);
+
+    page.reprintButton().click();
+    assert.equal(key(1), key(0), 'the same documents, still unanswered');
+    page.reprints()[1].fail(0);
+    page.box(2).click();
+    page.reprintButton().click();
+    assert.notEqual(key(2), key(0), 'other documents');
+    page.reprints()[2].respond({ jobId: 'job-2', parentJobId: 'job-1', documents: 2 });
+  });
+
+  it('theSelectionSurvivesARefresh', () => {
+    const page = openJob({ ...done, state: 'PROCESSING' });
+    const box = (id) => page.main().querySelector('.select-document[value="' + id + '"]');
+    page.timers.run();
+    page.answer({ ...done, state: 'PROCESSING' }, three);
+    box(1).click();
+    box(2).click();
+
+    page.timers.run();
+    page.answer(done, [three[0], three[2]]);
+
+    assert.equal(box(1).checked, true);
+    assert.match(page.main().querySelector('.selection-count').textContent, /1 document /);
+  });
+
+  it('aSelectionHoldsOneJobsDocumentsOnly', () => {
+    const ajax = deferredAjax();
+    const window = loadDashboard({
+      ajax, url: 'http://localhost/#search?property=zip&value=1',
+    });
+    new window.PrintLab.DashboardApp({ confirm: () => true }).start();
+    ajax.requests.find((r) => r.url.startsWith('api/documents?')).respond(
+      [three[0], { ...three[1], jobId: 'job-9' }, three[2]], { 'X-Total-Count': '3' });
+    const box = (id) =>
+      window.document.querySelector('.select-document[value="' + id + '"]');
+
+    box(1).click();
+
+    assert.equal(box(2).disabled, true, 'another job');
+    assert.equal(box(3).disabled, false);
+    assert.match(window.document.querySelector('.selection-note').textContent,
+      /job job-1.*other jobs/);
+    window.document.querySelector('.clear-selection').click();
+    assert.equal(box(1).checked, false);
+    assert.equal(box(2).disabled, false);
+  });
 });

@@ -141,7 +141,7 @@
             || !_.isEqual(documents.toJSON(), fresh.documents.toJSON())) {
           this.current.documentsTotal = fresh.documentsTotal;
           documents.reset(fresh.documents.toJSON());
-          this.trigger('documents:changed', fresh.documentsTotal);
+          this.trigger('documents:changed', fresh.documentsTotal, documents);
         }
         if (this.retryFrom !== null && history(job) !== this.retryFrom && !resuming(job)) {
           this.retryFrom = null;

@@ -53,6 +53,10 @@
     channelName: 'dashboard',
 
     onStart() {
+      /** Reprints that got no answer, so a repeat sends the same idempotency key. */
+      this.reprintKeys = new Map();
+      /** What to say on the next job page, after a reprint opened it. */
+      this.notice = null;
       this.shell = new PrintLab.ShellView();
       this.showView(this.shell);
 
@@ -112,6 +116,32 @@
       this.controller = null;
       if (this.actions) this.actions.destroy();
       this.actions = null;
+    },
+
+    /** The actions of the page being shown. */
+    createActions() {
+      const actions = (this.actions = new PrintLab.ActionsController({
+        confirm: this.getOption('confirm'), keys: this.reprintKeys,
+      }));
+      this.listenTo(actions, 'reprinted', (child) => {
+        const count = child.documents === 1 ? '1 document' : child.documents + ' documents';
+        this.notice = {
+          jobId: child.jobId,
+          message: 'Reprint of ' + count + ' from job ' + child.parentJobId
+            + '. This is the new job.',
+        };
+        this.router.navigate('jobs/' + encodeURIComponent(child.jobId), { trigger: true });
+      });
+      return actions;
+    },
+
+    /** Passes a page's selection and reprint intents to the actions. */
+    bindSelection(page, actions) {
+      this.listenTo(page, 'document:toggle', (document, ticked) => {
+        actions.toggle(document, ticked);
+      });
+      this.listenTo(page, 'selection:clear', () => actions.clearSelection());
+      this.listenTo(page, 'reprint:documents', (ids) => actions.reprint(ids));
     },
 
     /**
@@ -175,16 +205,20 @@
       const controller = (this.controller = new PrintLab.JobDetailController({
         id, timers: this.getOption('timers'),
       }));
-      const actions = (this.actions = new PrintLab.ActionsController({
-        confirm: this.getOption('confirm'),
-      }));
+      const actions = this.createActions();
+      if (this.notice && this.notice.jobId === id) {
+        actions.state.set({ message: this.notice.message });
+      }
+      this.notice = null;
       let page = null;
 
       this.listenTo(controller, 'loaded', ({ job, documents, documentsTotal, steps }) => {
         page = new PrintLab.JobDetailView({
-          model: job, documents, documentsTotal, steps, actionState: actions.state,
+          model: job, documents, documentsTotal, steps,
+          actionState: actions.state, selection: actions.selection,
         });
         this.listenTo(page, 'retry:job', () => actions.retry(id));
+        this.bindSelection(page, actions);
         this.showMain(page);
         controller.watch();
       });
@@ -192,7 +226,10 @@
       this.listenTo(controller, 'retry:started', () => {
         actions.state.set({ waiting: false, message: null });
       });
-      this.listenTo(controller, 'documents:changed', (total) => page.refreshDocuments(total));
+      this.listenTo(controller, 'documents:changed', (total, documents) => {
+        actions.keepOnly(documents.map((document) => document.id));
+        page.refreshDocuments(total);
+      });
       this.listenTo(controller, 'refreshed', () => actions.state.set({ stale: null }));
       this.listenTo(controller, 'stale', (xhr) => {
         actions.state.set({
@@ -226,7 +263,12 @@
       const page = new PrintLab.SearchPage({
         criteria, limit: PrintLab.SEARCH_PAGE_SIZE, loading: Boolean(criteria),
       });
-      const view = new PrintLab.SearchView({ model: page, documents: controller.documents });
+      const actions = this.createActions();
+      const view = new PrintLab.SearchView({
+        model: page, documents: controller.documents,
+        actionState: actions.state, selection: actions.selection,
+      });
+      this.bindSelection(view, actions);
 
       this.listenTo(view, 'search:submit', (submitted) => {
         if (submitted.value) {

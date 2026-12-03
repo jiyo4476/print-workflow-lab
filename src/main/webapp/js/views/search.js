@@ -2,7 +2,8 @@
  * Document search: a form (property and value), a status line ("Searching…", "Showing 1–50 of
  * N", or a message), Previous / Next paging above and below the results, and the results table.
  * The view emits 'search:submit' and 'page:change'; the app turns each into a new #search URL,
- * so the search runs from the route.
+ * so the search runs from the route. Given `selection` and `actionState`, results can be ticked
+ * and reprinted.
  */
 (function (root) {
   'use strict';
@@ -61,11 +62,18 @@
         '<p class="search-summary" aria-live="polite"><%- summary %></p>' +
         '<% if (paged) { %>' + PAGING + '<% } %>' +
       '<% } %>' +
+      '<div class="region-reprint"></div>' +
       '<div class="region-results"<% if (loading) { %> aria-busy="true"<% } %>></div>' +
       '<% if (!error && !loading && paged) { %>' + PAGING + '<% } %>'
     ),
     regions: {
+      reprint: '.region-reprint',
       results: '.region-results',
+    },
+    childViewTriggers: {
+      'document:toggle': 'document:toggle',
+      'reprint:documents': 'reprint:documents',
+      'selection:clear': 'selection:clear',
     },
     events: {
       'submit .search-form': 'submitSearch',
@@ -114,8 +122,17 @@
     onRender() {
       if (!this.model.get('error') && !this.model.get('loading') && this.documents) {
         const searched = Boolean(this.model.get('criteria'));
+        const selection = this.getOption('selection');
+        const actionState = this.getOption('actionState');
+        if (selection && searched) {
+          this.showChildView('reprint', new PrintLab.ReprintBarView({
+            model: actionState, selection, manyJobs: true,
+          }));
+        }
         this.showChildView('results', new PrintLab.DocumentListView({
           collection: this.documents,
+          selection,
+          actionState,
           emptyMessage: searched
             ? 'No documents match this search.'
             : 'Search for a document by account, name or zip.',
