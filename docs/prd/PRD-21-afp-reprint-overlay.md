@@ -111,7 +111,8 @@ referenced from every page with `MPO` and `IPO`. The reprint step can then use e
 - Unit — `ReprintOverlayTest.dumpShowsOverlayNameAndPositionForMpoAndIpo` (the dump test lives
   here, next to the overlay tests, not in `DumpAfpTest`)
 - Unit — `MarkReprintStepTest.afpDocumentWithOverlayStyleGetsTheReprintOverlayOnEveryPage`
-- Not yet written: `SplitAfpStepTest.overlayInResourceGroupSurvivesSplit`. The split step's
+- Unit — `SplitAfpStepTest.overlayInResourceGroupSurvivesSplit` (each split document keeps the
+  overlay and its placements)
 - Manual: open a reprinted AFP document in Papyrus AFP Viewer with each `mark` setting, and
   confirm both show "REPRINT" in the same place.
 
