@@ -19,18 +19,18 @@
 //   Node    26.13.1 LTS "Lithium" (Alpine)              runs the dashboard's Mocha tests
 //   Tomcat  10.1.62 on Temurin 21 (Ubuntu noble)        runs the WAR in the deployed container
 
-// Starts the version recorded in .previous-image again, after a failed deploy or smoke test.
-// The Deploy and Smoke test stages both use it, so a failure in either restores the old app.
+// Puts back the container the deploy set aside, with the image and settings it was started with.
+// The Deploy and Smoke test stages both use it, so a failure in either restores the old app. If
+// the deploy failed before setting it aside, the old app is still running and nothing changes.
 def rollbackToPrevious() {
     sh '''
-        docker rm -f "$APP_NAME" >/dev/null 2>&1 || true
-        previous=$(cat .previous-image 2>/dev/null || true)
-        if [ -n "$previous" ]; then
-            echo "Rolling back to $previous"
-            docker run -d --name "$APP_NAME" --restart unless-stopped \
-                -p "$HOST_PORT:8080" "$previous"
+        if docker container inspect "$APP_NAME-previous" >/dev/null 2>&1; then
+            echo "Rolling back to the previous container"
+            docker rm -f "$APP_NAME" >/dev/null 2>&1 || true
+            docker rename "$APP_NAME-previous" "$APP_NAME"
+            docker start "$APP_NAME"
         else
-            echo "Nothing was running before, so nothing to roll back to"
+            echo "No previous container was set aside, so nothing to roll back to"
         fi
     '''
 }
@@ -42,7 +42,7 @@ pipeline {
         string(name: 'BRANCH', defaultValue: 'main', description: 'Branch to build')
         booleanParam(name: 'DEPLOY', defaultValue: true,
                 description: 'Deploy the build to Docker (dind) after the tests pass')
-        string(name: 'HOST_PORT', defaultValue: '8080',
+        string(name: 'HOST_PORT', defaultValue: '8086',
                 description: 'Port the app is published on, on the dind daemon')
     }
 
@@ -56,6 +56,10 @@ pipeline {
         APP_NAME = 'print-workflow-lab'
         // The image's repository on the dind daemon; each build is tagged with its number.
         IMAGE_REPO = 'print-workflow-lab'
+        // The deployed app's database: PostgreSQL on the Docker host, outside dind. Its user and
+        // password are the Jenkins credential 'printlab-db'.
+        DB_HOST = 'host.docker.internal'
+        DB_URL = 'jdbc:postgresql://host.docker.internal:5433/pwl'
         // The dind sidecar's name on the Jenkins network; deployed ports are published there.
         DEPLOY_HOST = 'docker'
         // Jenkins' console doesn't render ANSI colours.
@@ -191,20 +195,35 @@ pipeline {
         stage('Deploy') {
             when { expression { params.DEPLOY } }
             steps {
-                // Remember what was running, so a failed smoke test can put it back.
-                sh '''
-                    docker inspect -f '{{.Config.Image}}' "$APP_NAME" > .previous-image 2>/dev/null \
-                        || : > .previous-image
-                    echo "Replacing: $(cat .previous-image || true)"
-                '''
                 script {
                     // If the new container can't start, the old one must come back up.
                     try {
-                        sh '''
-                            docker rm -f "$APP_NAME" >/dev/null 2>&1 || true
-                            docker run -d --name "$APP_NAME" --restart unless-stopped \
-                                -p "$HOST_PORT:8080" "$IMAGE_REPO:$BUILD_NUMBER"
-                        '''
+                        withCredentials([usernamePassword(credentialsId: 'printlab-db',
+                                usernameVariable: 'PRINTLAB_DB_USER',
+                                passwordVariable: 'PRINTLAB_DB_PASSWORD')]) {
+                            // Containers on dind can't resolve the Docker host's name, so look it
+                            // up here and pass the address in. `-e NAME` with no value takes it
+                            // from this shell, which keeps the login out of the command line.
+                            // The old container is stopped and kept until the smoke test passes.
+                            sh '''
+                                db_ip=$(getent ahostsv4 "$DB_HOST" | awk 'NR==1 {print $1}')
+                                if [ -z "$db_ip" ]; then
+                                    echo "Cannot resolve $DB_HOST"
+                                    exit 1
+                                fi
+                                if docker container inspect "$APP_NAME" >/dev/null 2>&1; then
+                                    docker rm -f "$APP_NAME-previous" >/dev/null 2>&1 || true
+                                    docker stop "$APP_NAME" >/dev/null
+                                    docker rename "$APP_NAME" "$APP_NAME-previous"
+                                fi
+                                docker run -d --name "$APP_NAME" --restart unless-stopped \
+                                    -p "$HOST_PORT:8080" \
+                                    --add-host "$DB_HOST:$db_ip" \
+                                    -e PRINTLAB_DB_URL="$DB_URL" \
+                                    -e PRINTLAB_DB_USER -e PRINTLAB_DB_PASSWORD \
+                                    "$IMAGE_REPO:$BUILD_NUMBER"
+                            '''
+                        }
                     } catch (err) {
                         rollbackToPrevious()
                         throw err
@@ -239,6 +258,7 @@ pipeline {
                 success {
                     // Keep the five newest numbered images, and never the one that's running.
                     sh '''
+                        docker rm -f "$APP_NAME-previous" >/dev/null 2>&1 || true
                         running=$(docker inspect -f '{{.Config.Image}}' "$APP_NAME")
                         docker images "$IMAGE_REPO" --format '{{.Tag}}' | grep -E '^[0-9]+$' \
                             | sort -n | head -n -5 \
