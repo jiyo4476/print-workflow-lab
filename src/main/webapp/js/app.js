@@ -227,6 +227,7 @@
       this.listenTo(controller, 'retry:started', () => {
         actions.state.set({ waiting: false, message: null });
       });
+      this.listenTo(controller, 'documents:changing', () => page.rememberDocumentFocus());
       this.listenTo(controller, 'documents:changed', (total, documents) => {
         actions.keepOnly(documents.map((document) => document.id));
         page.refreshDocuments(total);

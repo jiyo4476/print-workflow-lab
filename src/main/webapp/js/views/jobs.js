@@ -368,6 +368,10 @@
       return 'Showing the first ' + shown + ' of ' + total + ' documents.'
         + ' The queue tabs count only these.';
     },
+    /** The documents are about to be replaced. */
+    rememberDocumentFocus() {
+      this.getChildView('documents').rememberFocus();
+    },
     /** The documents changed: redraws the queue tabs (keeping the chosen one) and the note. */
     refreshDocuments(total) {
       this.documentsTotal = total;

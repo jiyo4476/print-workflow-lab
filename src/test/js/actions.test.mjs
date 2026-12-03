@@ -339,6 +339,26 @@ describe('dashboard actions', () => {
     assert.match(page.main().querySelector('.selection-count').textContent, /1 document /);
   });
 
+  it('aRefreshKeepsTheFocusOnADocumentsCheckboxAndLink', () => {
+    const running = { ...done, state: 'PROCESSING' };
+    const page = openJob(running);
+    page.timers.run();
+    page.answer(running, three);
+    const focused = () => page.window.document.activeElement;
+    const box = () => page.main().querySelector('.select-document[value="2"]');
+    const link = () => page.main().querySelector('a[href="api/documents/3/file"]');
+    box().focus();
+
+    page.timers.run();
+    page.answer(running, [three[1], three[2]]);
+    assert.equal(focused(), box(), 'the checkbox of the same document');
+
+    link().focus();
+    page.timers.run();
+    page.answer(running, three);
+    assert.equal(focused(), link(), 'the same link');
+  });
+
   it('aSelectionHoldsOneJobsDocumentsOnly', () => {
     const ajax = deferredAjax();
     const window = loadDashboard({

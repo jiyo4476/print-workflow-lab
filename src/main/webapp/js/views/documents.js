@@ -158,22 +158,40 @@
       };
     },
 
+    /** What has the focus here, as a selector that will find its replacement, or null. */
+    focusedSelector() {
+      const focused = this.el.ownerDocument.activeElement;
+      if (!this.el.contains(focused)) return null;
+      if (focused.classList.contains('queue-tab')) {
+        return '.queue-tab[data-queue="' + focused.getAttribute('data-queue') + '"]';
+      }
+      if (focused.classList.contains('select-document')) {
+        return '.select-document[value="' + focused.value + '"]';
+      }
+      const href = focused.getAttribute('href');
+      return href ? 'a[href="' + href + '"]' : null;
+    },
+
+    /** Called before the documents are replaced, which removes the rows and any focus in them. */
+    rememberFocus() {
+      this.focusToRestore = this.focusedSelector();
+    },
+
     /**
      * The documents changed: redraws the tabs and rows. The chosen queue stays chosen (All, if
-     * no document is in it any more), and a focused tab keeps the focus.
+     * no document is in it any more), and what had the focus keeps it (the first tab, if its
+     * document is gone).
      */
     refresh() {
-      const focused = this.el.ownerDocument.activeElement;
-      const hadFocus = this.el.contains(focused) && focused.classList.contains('queue-tab');
-      const focusedQueue = hadFocus ? focused.getAttribute('data-queue') : null;
+      const focus = this.focusToRestore;
+      this.focusToRestore = null;
       if (this.queue && !this.collection.findWhere({ queue: this.queue })) {
         this.queue = '';
         this.removeFilter();
       }
       this.render();
-      if (!hadFocus) return;
-      const tabs = Array.from(this.el.querySelectorAll('.queue-tab'));
-      (tabs.find((tab) => tab.getAttribute('data-queue') === focusedQueue) || tabs[0]).focus();
+      if (!focus) return;
+      (this.el.querySelector(focus) || this.el.querySelector('.queue-tab')).focus();
     },
 
     /** Filters the rows to one queue ('' for all). The tabs are re-marked, not re-rendered. */

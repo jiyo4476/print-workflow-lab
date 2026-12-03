@@ -84,7 +84,7 @@
    * same job, documents and steps in place, so views redraw from their events. `awaitRetry()`
    * does the same for a failed job whose retry is queued, until its step history changes and
    * the resumed step has finished or the job is processing ('retry:started'). Events:
-   * 'documents:changed', 'refreshed', 'stale'.
+   * 'documents:changing', 'documents:changed', 'refreshed', 'stale'.
    */
   PrintLab.JobDetailController = Marionette.MnObject.extend({
     /** {@code timers} (default: the window's) can be swapped for a test clock. */
@@ -141,6 +141,7 @@
         if (this.current.documentsTotal !== fresh.documentsTotal
             || !_.isEqual(documents.toJSON(), fresh.documents.toJSON())) {
           this.current.documentsTotal = fresh.documentsTotal;
+          this.trigger('documents:changing');
           documents.reset(fresh.documents.toJSON());
           this.trigger('documents:changed', fresh.documentsTotal, documents);
         }
