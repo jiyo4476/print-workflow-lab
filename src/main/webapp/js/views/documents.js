@@ -3,6 +3,9 @@
  * and a table with queue tabs for a job. Switching a tab filters the rows that are already
  * loaded; it does not fetch again. Inside a job every row is that job, so its table has no Job
  * column (showJob: false).
+ *
+ * Given `selection` and `actionState` (the ActionsController's), rows have a checkbox, and
+ * ticking one triggers 'document:toggle' with the document and whether it is now ticked.
  */
 (function (root) {
   'use strict';
@@ -12,7 +15,8 @@
 
   /** The header row; the last column holds the Structure links. */
   const HEADER =
-    '<thead><tr><th>Document</th><% if (showJob) { %><th>Job</th><% } %><th>Queue</th>' +
+    '<thead><tr><% if (selectable) { %><th><span class="visually-hidden">Select</span></th>' +
+    '<% } %><th>Document</th><% if (showJob) { %><th>Job</th><% } %><th>Queue</th>' +
     '<th>Account</th><th>Name</th><th>Zip</th>' +
     '<th><span class="visually-hidden">Structure</span></th></tr></thead>';
 
@@ -20,6 +24,8 @@
     tagName: 'tr',
     className: 'document-row',
     template: _.template(
+      '<% if (selectable) { %><td><input type="checkbox" class="select-document"' +
+        ' value="<%- id %>" aria-label="Select document <%- id %>"></td><% } %>' +
       '<td><a href="<%- fileHref %>" target="_blank" rel="noopener">#<%- id %>' +
         '<span class="visually-hidden"> (opens in a new tab)</span></a></td>' +
       '<% if (showJob) { %><td><a href="<%- jobHref %>"><%- jobId %></a></td><% } %>' +
@@ -35,6 +41,7 @@
       const props = doc.get('properties') || {};
       return {
         id: doc.id,
+        selectable: Boolean(this.getOption('selection')),
         showJob: this.getOption('showJob') !== false,
         fileHref: doc.fileUrl(),
         structureHref: doc.structureHref(),
@@ -45,6 +52,30 @@
         name: props.name || '',
         zip: props.zip || '',
       };
+    },
+    events: {
+      'change .select-document': 'tick',
+    },
+    initialize(options) {
+      if (!options.selection) return;
+      this.listenTo(options.selection, 'change', this.showSelected);
+      this.listenTo(options.actionState, 'change:busy', this.showSelected);
+    },
+    onRender() {
+      this.showSelected();
+    },
+    /** Updates the checkbox in place, so it keeps the focus. */
+    showSelected() {
+      const box = this.el.querySelector('.select-document');
+      if (!box) return;
+      const { ids, jobId } = this.getOption('selection').toJSON();
+      const otherJob = Boolean(jobId) && this.model.get('jobId') !== jobId;
+      box.checked = ids.includes(this.model.id);
+      box.disabled = otherJob || Boolean(this.getOption('actionState').get('busy'));
+      box.title = otherJob ? 'Documents of another job are selected' : '';
+    },
+    tick(event) {
+      this.triggerMethod('document:toggle', this.model, event.currentTarget.checked);
     },
   });
 
@@ -65,14 +96,22 @@
         };
       },
     }),
+    childViewTriggers: {
+      'document:toggle': 'document:toggle',
+    },
     templateContext() {
-      return { showJob: this.showsJob() };
+      return { showJob: this.showsJob(), selectable: Boolean(this.getOption('selection')) };
     },
     childViewOptions() {
-      return { showJob: this.showsJob() };
+      return {
+        showJob: this.showsJob(),
+        selection: this.getOption('selection'),
+        actionState: this.getOption('actionState'),
+      };
     },
     emptyViewOptions() {
-      return { message: this.getOption('emptyMessage'), columns: this.showsJob() ? 7 : 6 };
+      const columns = (this.showsJob() ? 7 : 6) + (this.getOption('selection') ? 1 : 0);
+      return { message: this.getOption('emptyMessage'), columns };
     },
     showsJob() {
       return this.getOption('showJob') !== false;
@@ -111,7 +150,48 @@
         const count = this.collection.where({ queue: name }).length;
         queues.push({ value: name, label: name + ' (' + count + ')' });
       });
-      return { queues, active: this.queue, showJob: this.showsJob() };
+      return {
+        queues,
+        active: this.queue,
+        showJob: this.showsJob(),
+        selectable: Boolean(this.getOption('selection')),
+      };
+    },
+
+    /** What has the focus here, as a selector that will find its replacement, or null. */
+    focusedSelector() {
+      const focused = this.el.ownerDocument.activeElement;
+      if (!this.el.contains(focused)) return null;
+      if (focused.classList.contains('queue-tab')) {
+        return '.queue-tab[data-queue="' + focused.getAttribute('data-queue') + '"]';
+      }
+      if (focused.classList.contains('select-document')) {
+        return '.select-document[value="' + focused.value + '"]';
+      }
+      const href = focused.getAttribute('href');
+      return href ? 'a[href="' + href + '"]' : null;
+    },
+
+    /** Called before the documents are replaced, which removes the rows and any focus in them. */
+    rememberFocus() {
+      this.focusToRestore = this.focusedSelector();
+    },
+
+    /**
+     * The documents changed: redraws the tabs and rows. The chosen queue stays chosen (All, if
+     * no document is in it any more), and what had the focus keeps it (the first tab, if its
+     * document is gone).
+     */
+    refresh() {
+      const focus = this.focusToRestore;
+      this.focusToRestore = null;
+      if (this.queue && !this.collection.findWhere({ queue: this.queue })) {
+        this.queue = '';
+        this.removeFilter();
+      }
+      this.render();
+      if (!focus) return;
+      (this.el.querySelector(focus) || this.el.querySelector('.queue-tab')).focus();
     },
 
     /** Filters the rows to one queue ('' for all). The tabs are re-marked, not re-rendered. */

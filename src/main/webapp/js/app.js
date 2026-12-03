@@ -19,7 +19,8 @@
         '<h1><%- title %></h1>' +
         '<nav class="shell-nav" aria-label="Main">' +
           '<a href="#jobs" data-section="jobs">Jobs</a> ' +
-          '<a href="#search" data-section="search">Search</a>' +
+          '<a href="#search" data-section="search">Search</a> ' +
+          '<a href="#exceptions" data-section="exceptions">Exceptions</a>' +
         '</nav>' +
         '<div class="shell-health"></div>' +
       '</header>' +
@@ -32,8 +33,8 @@
     },
 
     /**
-     * Marks the nav link for {@code section} ('jobs', 'search' or null) as active. It is the
-     * current page only when {@code isPage}; a job's detail is inside Jobs but is not the list.
+     * Marks the nav link for {@code section} ('jobs', 'search', 'exceptions' or null) as
+     * active. It is the current page only when {@code isPage}; a job's detail is inside Jobs but is not the list.
      */
     setSection(section, isPage) {
       this.el.querySelectorAll('.shell-nav a').forEach((link) => {
@@ -53,6 +54,10 @@
     channelName: 'dashboard',
 
     onStart() {
+      /** Reprints that got no answer, so a repeat sends the same idempotency key. */
+      this.reprintKeys = new Map();
+      /** What to say on the next job page, after a reprint opened it. */
+      this.notice = null;
       this.shell = new PrintLab.ShellView();
       this.showView(this.shell);
 
@@ -110,6 +115,34 @@
       this.stopListening();
       if (this.controller) this.controller.destroy();
       this.controller = null;
+      if (this.actions) this.actions.destroy();
+      this.actions = null;
+    },
+
+    /** The actions of the page being shown. */
+    createActions() {
+      const actions = (this.actions = new PrintLab.ActionsController({
+        confirm: this.getOption('confirm'), keys: this.reprintKeys,
+      }));
+      this.listenTo(actions, 'reprinted', (child) => {
+        const count = child.documents === 1 ? '1 document' : child.documents + ' documents';
+        this.notice = {
+          jobId: child.jobId,
+          message: 'Reprint of ' + count + ' from job ' + child.parentJobId
+            + '. This is the new job.',
+        };
+        this.router.navigate('jobs/' + encodeURIComponent(child.jobId), { trigger: true });
+      });
+      return actions;
+    },
+
+    /** Passes a page's selection and reprint intents to the actions. */
+    bindSelection(page, actions) {
+      this.listenTo(page, 'document:toggle', (document, ticked) => {
+        actions.toggle(document, ticked);
+      });
+      this.listenTo(page, 'selection:clear', () => actions.clearSelection());
+      this.listenTo(page, 'reprint:documents', (ids) => actions.reprint(ids));
     },
 
     /**
@@ -170,10 +203,40 @@
       this.endFeature();
       this.setPage('Job ' + id, 'jobs', false);
       this.selectedJobId = id;
-      const controller = (this.controller = new PrintLab.JobDetailController({ id }));
+      const controller = (this.controller = new PrintLab.JobDetailController({
+        id, timers: this.getOption('timers'),
+      }));
+      const actions = this.createActions();
+      if (this.notice && this.notice.jobId === id) {
+        actions.state.set({ message: this.notice.message });
+      }
+      this.notice = null;
+      let page = null;
 
       this.listenTo(controller, 'loaded', ({ job, documents, documentsTotal, steps }) => {
-        this.showMain(new PrintLab.JobDetailView({ model: job, documents, documentsTotal, steps }));
+        page = new PrintLab.JobDetailView({
+          model: job, documents, documentsTotal, steps,
+          actionState: actions.state, selection: actions.selection,
+        });
+        this.listenTo(page, 'retry:job', () => actions.retry(id));
+        this.bindSelection(page, actions);
+        this.showMain(page);
+        controller.watch();
+      });
+      this.listenTo(actions, 'retried', () => controller.awaitRetry());
+      this.listenTo(controller, 'retry:started', () => {
+        actions.state.set({ waiting: false, message: null });
+      });
+      this.listenTo(controller, 'documents:changing', () => page.rememberDocumentFocus());
+      this.listenTo(controller, 'documents:changed', (total, documents) => {
+        actions.keepOnly(documents.map((document) => document.id));
+        page.refreshDocuments(total);
+      });
+      this.listenTo(controller, 'refreshed', () => actions.state.set({ stale: null }));
+      this.listenTo(controller, 'stale', (xhr) => {
+        actions.state.set({
+          stale: PrintLab.describeFailure('the latest state', xhr) + ' Trying again.',
+        });
       });
       this.listenTo(controller, 'error', (xhr) => {
         this.showError(PrintLab.describeFailure('job ' + id, xhr), () => {
@@ -194,15 +257,35 @@
         ? params.get('property')
         : PrintLab.SEARCH_PROPERTIES[0];
       const value = params.get('value') || '';
-      const offset = Math.max(0, parseInt(params.get('offset') || '0', 10) || 0);
-      const criteria = value ? { property, value, offset } : null;
+      const offset = this.offsetFrom(params);
       this.setPage(value ? 'Search: ' + value : 'Search', 'search', true);
+      this.showDocumentList(value ? { property, value, offset } : null, 'search results');
+    },
 
+    /** Documents in the exception queue of every job. {@code query} may hold the offset. */
+    showExceptions(query) {
+      this.endFeature();
+      const offset = this.offsetFrom(new URLSearchParams(query || ''));
+      this.setPage('Exceptions', 'exceptions', true);
+      this.showDocumentList({ queue: PrintLab.EXCEPTIONS_QUEUE, offset }, 'exceptions');
+    },
+
+    offsetFrom(params) {
+      return Math.max(0, parseInt(params.get('offset') || '0', 10) || 0);
+    },
+
+    /** One page of documents from across jobs: a search's results, or a queue. */
+    showDocumentList(criteria, what) {
       const controller = (this.controller = new PrintLab.SearchController());
       const page = new PrintLab.SearchPage({
         criteria, limit: PrintLab.SEARCH_PAGE_SIZE, loading: Boolean(criteria),
       });
-      const view = new PrintLab.SearchView({ model: page, documents: controller.documents });
+      const actions = this.createActions();
+      const view = new PrintLab.SearchView({
+        model: page, documents: controller.documents,
+        actionState: actions.state, selection: actions.selection,
+      });
+      this.bindSelection(view, actions);
 
       this.listenTo(view, 'search:submit', (submitted) => {
         if (submitted.value) {
@@ -210,7 +293,12 @@
         }
       });
       this.listenTo(view, 'page:change', (newOffset) => {
-        this.navigateSearch(criteria.property, criteria.value, newOffset);
+        if (criteria.queue) {
+          this.router.navigate('exceptions' + (newOffset ? '?offset=' + newOffset : ''),
+            { trigger: true });
+        } else {
+          this.navigateSearch(criteria.property, criteria.value, newOffset);
+        }
       });
       this.listenTo(view, 'retry', () => {
         page.set({ error: null, loading: true });
@@ -222,7 +310,7 @@
       this.listenTo(controller, 'error', (xhr, failed) => {
         page.set({
           criteria: failed,
-          error: PrintLab.describeFailure('search results', xhr),
+          error: PrintLab.describeFailure(what, xhr),
           loading: false,
         });
       });

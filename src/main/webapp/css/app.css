@@ -160,7 +160,7 @@ body {
 .job-link:focus, .queue-tab:focus, button:focus, a:focus { outline: 2px solid var(--text); outline-offset: 2px; }
 
 .queue-tabs { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 8px; }
-.queue-tab, .retry, .page-prev, .page-next, .search-form button, .toggle {
+.queue-tab, .retry, .retry-job, .reprint, .clear-selection, .page-prev, .page-next, .search-form button, .toggle {
   font: inherit;
   padding: 4px 10px;
   border: 1px solid var(--border);
@@ -174,7 +174,12 @@ button:disabled { opacity: 0.5; cursor: default; }
 .properties { display: grid; grid-template-columns: max-content 1fr; gap: 4px 16px; margin: 0; }
 .properties dt { color: var(--muted); font-family: ui-monospace, Consolas, monospace; font-size: 13px; }
 .properties dd { margin: 0; overflow-wrap: anywhere; }
-.job-error { color: var(--error); }
+.job-error, .action-error { color: var(--error); }
+.job-actions { margin: 0 0 12px; }
+.reprint-bar { margin: 0 0 8px; }
+.reprint-bar p { margin: 8px 0 0; }
+.job-actions p { margin: 8px 0 0; }
+.job-actions p:empty, .documents-note:empty { margin: 0; }
 
 /* Steps: icon, name (with a badge unless it completed), duration, phase. */
 .step-timeline { margin: 0; padding: 0; list-style: none; }

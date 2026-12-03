@@ -700,14 +700,20 @@ Ctrl+C. To deploy to your own Tomcat instead, copy the WAR into its `webapps/` f
   (`/webjars/...`), so there's no JavaScript build step. The app code is plain scripts in
   `src/main/webapp/js/`.
 
-The dashboard's hash routes (PRD-16):
+The dashboard's hash routes (PRD-16 and PRD-17):
 
 | Route | Shows |
 |---|---|
 | `#jobs` (also `#` and any unknown route) | The jobs list: state, phase, current step, document count and start time. It refreshes every 5 seconds, keeps the selected job selected, and stops when you leave it. A failed refresh keeps the list and shows a stale banner with **Retry**. `#jobs?state=ERROR` lists only failed jobs |
-| `#jobs/{id}` | One job: the six phases, properties, the step timeline with durations, and its documents. The **queue** tabs filter the documents already loaded, without another request. At most 500 documents load; the page says when there are more |
-| `#search?property=&value=&offset=` | Documents matching an account number, name or zip, 50 a page with Previous and Next. The page is in the URL, so back, forward and bookmarks return to it |
+| `#jobs/{id}` | One job: the six phases, properties, the step timeline with durations, and its documents. The **queue** tabs filter the documents already loaded, without another request. At most 500 documents load; the page says when there are more. A failed job has **Retry**, and ticked documents have **Reprint**. An unfinished job refreshes every 3 seconds |
+| `#search?property=&value=&offset=` | Documents matching an account number, name or zip, 50 a page with Previous and Next. The page is in the URL, so back, forward and bookmarks return to it. Results can be ticked and reprinted |
+| `#exceptions?offset=` | Documents in the `exceptions` queue of every job, 50 a page, which can be ticked and reprinted |
 | `#documents/{id}/structure` | An AFP file's page groups and fields, or a PDF's pages and operators, with nodes that collapse and expand, and **Expand all** / **Collapse all**. Trees over 2,000 nodes start collapsed; Expand all is off over 5,000. `?job={id}` adds the job to the breadcrumb |
+
+**Retry** and **Reprint** ask for confirmation, send one request at a time and show the API's
+message if it is refused. A reprint takes one job's documents, so ticking one disables other jobs'
+rows; the ticks clear when you change page or search again. After a reprint the dashboard opens
+the child job. Both need a database and running input devices.
 
 Every value is shown as text (`<%- %>` in the templates; `security.test.mjs` checks for `<%=`).
 The five-second refresh suits a demo. A production console would use push or a longer interval.
@@ -725,7 +731,7 @@ The web app serves JSON under `/api/` (PRD-14, and the actions of PRD-15). Every
 | `GET /api/documents?property=&value=&queue=&limit=&offset=` | Documents across jobs, newest job first. `X-Total-Count` gives the total. Needs `property` with its `value`, or `queue`. `limit` defaults to 50 and is capped at 500 |
 | `GET /api/documents/{id}/file` | The document's PDF or AFP file from the output folder |
 | `GET /api/documents/{id}/structure` | An AFP file's structured fields (type, offset, length), or a PDF's pages with each page's content operators. A response holds at most 100,000 fields or operators and sets `truncated` when it stops there |
-| `POST /api/documents/reprint` with `{"documentIds": [...]}` | Makes a child job from those documents and queues it, answering 201 with `jobId` and `parentJobId`. The child runs `workflows/reprint.yaml`: each page gets a REPRINT mark (PDF: drawn on the page; AFP: a `Reprint` TLE and a text object per page). All the documents must come from one job |
+| `POST /api/documents/reprint` with `{"documentIds": [...]}` | Makes a child job from those documents and queues it, answering 201 with `jobId` and `parentJobId`. An optional `Idempotency-Key` header makes a repeat safe: the same key and ids answer with the child already made, and the same key with other ids is 409. The child runs `workflows/reprint.yaml`: each page gets a REPRINT mark (PDF: drawn on the page; AFP: a `Reprint` TLE and a text object per page). All the documents must come from one job |
 | `POST /api/jobs/{id}/retry` | Queues a failed job to run again from the step that failed, answering 202. Earlier steps are not run again. The input is moved back from `error/` first. Refused (409) for a job that isn't failed, is already queued, or whose input is gone |
 
 Document ids are the database's, as the job and document responses give them. A job with no
@@ -821,6 +827,6 @@ The step-by-step plan is in [`docs/PR_PLAN.md`](docs/PR_PLAN.md), with a require
 - [x] Workflow phases (receive, prepare, assemble, print, insert, complete), as in
       ProcessDirector
 - [x] Marionette dashboard: jobs by phase and step, document search, structure view
-- [ ] Dashboard actions: reprint selected documents, retry a failed job, exception queue (PRD-17)
+- [x] Dashboard actions: reprint selected documents, retry a failed job, exception queue (PRD-17)
 - [ ] Docker Compose setup
 - [ ] CI/CD: Jenkins running locally in Docker, deploying to a k3s server on ARM

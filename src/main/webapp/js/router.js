@@ -14,6 +14,7 @@
       'jobs(?*query)': 'jobs',
       'jobs/:id': 'job',
       'search(?*query)': 'search',
+      'exceptions(?*query)': 'exceptions',
       'documents/:id/structure(?*query)': 'structure',
       '*unknown': 'jobs',
     },
@@ -32,6 +33,10 @@
 
     search(query) {
       this.app.showSearch(query);
+    },
+
+    exceptions(query) {
+      this.app.showExceptions(query);
     },
 
     structure(id, query) {

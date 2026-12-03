@@ -107,6 +107,91 @@ public class ActionsApiTest extends ApiTestBase {
                 .resolve("00002.pdf"))).isEqualTo("doc-job-p-3");
     }
 
+    private HttpResponse<String> reprint(String body, String key) throws Exception {
+        return HttpClient.newHttpClient().send(HttpRequest.newBuilder(server.uri(
+                "/api/documents/reprint")).header("Idempotency-Key", key)
+                .POST(HttpRequest.BodyPublishers.ofString(body)).build(),
+                HttpResponse.BodyHandlers.ofString());
+    }
+
+    private static String childOf(HttpResponse<String> response) throws Exception {
+        return ApiJson.MAPPER.readTree(response.body()).get("jobId").asText();
+    }
+
+    @Test
+    public void reprintWithSameIdempotencyKeyReturnsTheSameChild() throws Exception {
+        writtenJob("job-i", 2);
+        String body = "{\"documentIds\": [" + documentIds("job-i").get(0) + "]}";
+
+        var first = reprint(body, "key-1");
+        var second = reprint(body, "key-1");
+
+        assertThat(first.statusCode()).isEqualTo(201);
+        assertThat(second.statusCode()).isEqualTo(201);
+        assertThat(second.body()).isEqualTo(first.body());
+        assertThat(store.listNewestFirst(10, 0)).as("the parent and one child").hasSize(2);
+    }
+
+    @Test
+    public void reprintKeyReusedForOtherDocumentsIs409() throws Exception {
+        writtenJob("job-j", 2);
+        List<Long> ids = documentIds("job-j");
+        reprint("{\"documentIds\": [" + ids.get(0) + "]}", "key-2");
+
+        var other = reprint("{\"documentIds\": [" + ids.get(1) + "]}", "key-2");
+
+        assertThat(other.statusCode()).isEqualTo(409);
+        assertThat(other.body()).contains("Idempotency-Key");
+        assertThat(store.listNewestFirst(10, 0)).hasSize(2);
+    }
+
+    @Test
+    public void differentIdempotencyKeysMakeDifferentChildren() throws Exception {
+        writtenJob("job-k", 1);
+        String body = "{\"documentIds\": [" + documentIds("job-k").get(0) + "]}";
+
+        assertThat(childOf(reprint(body, "key-a"))).isNotEqualTo(childOf(reprint(body, "key-b")));
+        assertThat(store.listNewestFirst(10, 0)).hasSize(3);
+    }
+
+    @Test
+    public void reprintKeySurvivesARestartAndNeedsNoSourceFile() throws Exception {
+        writtenJob("job-r", 1);
+        long id = documentIds("job-r").get(0);
+        String child = childOf(reprint("{\"documentIds\": [" + id + "]}", "key-3"));
+        Files.delete(output.resolve("job-r").resolve("statements").resolve("00001.pdf"));
+
+        var restarted = new ReprintService(store, reprintQueue, tmp.resolve("work"), output);
+        var again = restarted.reprint(List.of(id), "key-3");
+
+        assertThat(again.jobId()).isEqualTo(child);
+        assertThat(again.parentJobId()).isEqualTo("job-r");
+        assertThat(again.documents()).isEqualTo(1);
+    }
+
+    @Test
+    public void reprintKeyIsFreeAgainWhenTheChildCouldNotBeQueued() throws Exception {
+        writtenJob("job-s", 1);
+        String body = "{\"documentIds\": [" + documentIds("job-s").get(0) + "]}";
+        reprintQueue.refuse = true;
+        assertThat(reprint(body, "key-4").statusCode()).isEqualTo(503);
+        reprintQueue.refuse = false;
+
+        assertThat(reprint(body, "key-4").statusCode()).isEqualTo(201);
+        assertThat(store.listNewestFirst(10, 0)).hasSize(2);
+    }
+
+    @Test
+    public void unusableIdempotencyKeyIs400() throws Exception {
+        writtenJob("job-t", 1);
+        String body = "{\"documentIds\": [" + documentIds("job-t").get(0) + "]}";
+
+        assertThat(reprint(body, "").statusCode()).isEqualTo(400);
+        assertThat(reprint(body, "has space").statusCode()).isEqualTo(400);
+        assertThat(reprint(body, "x".repeat(256)).statusCode()).isEqualTo(400);
+        assertThat(store.listNewestFirst(10, 0)).hasSize(1);
+    }
+
     @Test
     public void reprintLeavesTheOriginalJobUnchanged() throws Exception {
         writtenJob("job-keep", 2);

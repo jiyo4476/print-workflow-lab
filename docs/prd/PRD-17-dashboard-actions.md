@@ -56,6 +56,11 @@ behavior if the user leaves mid-request.
   ([Q-08](../OPEN_QUESTIONS.md#q-08--exceptions-endpoint)). There is no separate exceptions
   endpoint.
 
+- **FR-9** `POST /api/documents/reprint` accepts an `Idempotency-Key` header (1 to 255 printable
+  ASCII characters, no spaces). A repeat with the same key and document ids answers 201 with the
+  child already made; the same key with other ids is a 409. The key is stored with the child job,
+  so it survives a restart. This is PRD-15's NFR-1, deferred to this PR.
+
 **Non-functional**
 - **NFR-1** Same Marionette 4 rules and escaped templates as PRD-16.
 
@@ -76,7 +81,12 @@ behavior if the user leaves mid-request.
 | AC-5 | Leaving mid-request doesn't update destroyed views | `leavingThePageMidRequestDoesNotUpdateDestroyedViews` |
 | AC-6 | The Exceptions view requests `queue=exceptions` and pages through results | `exceptions.test.mjs: requestsExceptionsQueueWithPaging` |
 
+| AC-7 | A repeated reprint with the same key makes no second child | `ActionsApiTest: reprintWithSameIdempotencyKeyReturnsTheSameChild` |
+
 ## Test plan
+
+- JUnit — `ActionsApiTest`: the same key returns the same child, also after a restart; a key
+  reused for other documents is a 409; a child that couldn't be queued frees its key.
 
 - Mocha + jsdom — `actions.test.mjs`: `reprintSendsSelectedIdsOnly`,
   `buttonsDisabledWhileRequestInFlight`, `showsErrorMessageWhenApiFails`,
@@ -94,6 +104,25 @@ behavior if the user leaves mid-request.
 
 Decisions for this PR are tracked in [`docs/OPEN_QUESTIONS.md`](../OPEN_QUESTIONS.md) (Q-08). Record the answers there and here.
 
+- **Decided:** a selection holds documents from one job only (Q-06). Once a document is ticked
+  in a list that spans jobs, the other jobs' rows are disabled and the page says why.
+- **Decided:** after an action the job page refreshes every few seconds until the job finishes, so
+  an operator can watch a child job complete.
+- **Decided:** after **Retry** the page says the retry is queued, since the job can still read
+  `ERROR`, and keeps refreshing until its step history changes.
+- **Found while building:** a resumed job is saved as `ERROR`, with a `RETRIED` step last, until
+  the resumed step finishes. The job page treats that as still running and keeps refreshing. The
+  jobs list shows `ERROR` for that time, and a page opened during a retry offers **Retry**, which
+  the server refuses with 409. Showing `PROCESSING` instead would need another way to recover a
+  job whose app stopped mid-retry, so the server is unchanged.
+- **Decided:** a selection belongs to the page on screen. It clears on paging, on a new search and
+  on leaving, so a reprint never includes documents the operator can't see on that page. (A job
+  page's queue tabs do hide ticked rows; the count by the button includes them.)
+- **Decided:** the dashboard keeps no jobs collection between pages, so "the affected collection
+  refreshes" (FR-5) means the child job's page loads and is watched, and the jobs list loads
+  afresh when opened.
+- **Decided:** a reprint that got no answer keeps its idempotency key until the page is reloaded,
+  so sending the same documents again returns the child already made, even after leaving the page.
 - **Decided (Q-08):** the Exceptions view uses `GET /api/documents?queue=exceptions` with
   `limit` and `offset`; there's no dedicated exceptions endpoint.
 

@@ -2,7 +2,11 @@
  * Document search: a form (property and value), a status line ("Searching…", "Showing 1–50 of
  * N", or a message), Previous / Next paging above and below the results, and the results table.
  * The view emits 'search:submit' and 'page:change'; the app turns each into a new #search URL,
- * so the search runs from the route.
+ * so the search runs from the route. Given `selection` and `actionState`, results can be ticked
+ * and reprinted.
+ *
+ * The Exceptions page is the same list for one queue (criteria {queue, offset}): a heading in
+ * place of the form.
  */
 (function (root) {
   'use strict';
@@ -40,6 +44,7 @@
   PrintLab.SearchView = Marionette.View.extend({
     className: 'search',
     template: _.template(
+      '<% if (queue) { %><h2>Exceptions</h2><% } else { %>' +
       '<form class="search-form">' +
         '<label>Search by ' +
           '<select name="property">' +
@@ -52,6 +57,7 @@
           ' <input name="value" type="search" value="<%- value %>"></label>' +
         '<button type="submit">Search</button>' +
       '</form>' +
+      '<% } %>' +
       '<% if (error) { %>' +
         '<div class="error-state" role="alert"><p><%- error %></p>' +
         '<button type="button" class="retry">Retry</button></div>' +
@@ -61,11 +67,18 @@
         '<p class="search-summary" aria-live="polite"><%- summary %></p>' +
         '<% if (paged) { %>' + PAGING + '<% } %>' +
       '<% } %>' +
+      '<div class="region-reprint"></div>' +
       '<div class="region-results"<% if (loading) { %> aria-busy="true"<% } %>></div>' +
       '<% if (!error && !loading && paged) { %>' + PAGING + '<% } %>'
     ),
     regions: {
+      reprint: '.region-reprint',
       results: '.region-results',
+    },
+    childViewTriggers: {
+      'document:toggle': 'document:toggle',
+      'reprint:documents': 'reprint:documents',
+      'selection:clear': 'selection:clear',
     },
     events: {
       'submit .search-form': 'submitSearch',
@@ -95,13 +108,15 @@
       const first = page.total ? page.offset + 1 : 0;
       const last = Math.min(page.offset + page.limit, page.total || 0);
       return {
+        queue: criteria.queue || null,
         properties,
         valueLabel: PROPERTY_LABELS[selected] || selected,
         value: criteria.value || '',
         error: page.error,
         loading: page.loading,
         summary: hasResults
-          ? (page.total === 0 ? 'No documents match.' :
+          ? (page.total === 0 ? (criteria.queue ? 'Nothing to work through.'
+            : 'No documents match.') :
             'Showing ' + first + '–' + last + ' of ' + page.total + '.')
           : '',
         // Paging only shows when there is more than one page.
@@ -113,12 +128,26 @@
 
     onRender() {
       if (!this.model.get('error') && !this.model.get('loading') && this.documents) {
-        const searched = Boolean(this.model.get('criteria'));
+        const criteria = this.model.get('criteria');
+        const searched = Boolean(criteria);
+        const emptySearch = searched
+          ? 'No documents match this search.'
+          : 'Search for a document by account, name or zip.';
+        const selection = this.getOption('selection');
+        const actionState = this.getOption('actionState');
+        // Nothing to reprint in an empty list.
+        if (selection && searched && this.documents.length) {
+          this.showChildView('reprint', new PrintLab.ReprintBarView({
+            model: actionState, selection, manyJobs: true,
+          }));
+        }
         this.showChildView('results', new PrintLab.DocumentListView({
           collection: this.documents,
-          emptyMessage: searched
-            ? 'No documents match this search.'
-            : 'Search for a document by account, name or zip.',
+          selection,
+          actionState,
+          emptyMessage: criteria && criteria.queue
+            ? 'No documents are in ' + criteria.queue + '.'
+            : emptySearch,
         }));
       }
     },

@@ -215,6 +215,9 @@
   /** The job's properties as a definition list. */
   PrintLab.JobPropertiesView = Marionette.View.extend({
     className: 'job-properties',
+    modelEvents: {
+      'change:properties': 'render',
+    },
     template: _.template(
       '<% if (entries.length === 0) { %><p class="muted">No properties.</p><% } else { %>' +
       '<dl class="properties"><% _.each(entries, function (e) { %>' +
@@ -290,13 +293,9 @@
     }),
   });
 
-  /** A job's header and its three regions: properties, the step timeline and documents. */
-  PrintLab.JobDetailView = Marionette.View.extend({
-    className: 'job-detail',
+  /** A job's state badge, phase bar and error message. Redraws as the job changes. */
+  PrintLab.JobHeaderView = Marionette.View.extend({
     template: _.template(
-      '<nav class="breadcrumb" aria-label="Breadcrumb"><a href="#jobs">Jobs</a>' +
-        '<span class="crumb-sep" aria-hidden="true">›</span>' +
-        '<span aria-current="page"><%- id %></span></nav>' +
       '<h2>Job <%- id %> <span class="badge badge-<%- badge %>"><%- state %></span></h2>' +
       '<ol class="phase-bar" aria-label="Phases">' +
         '<% _.each(phases, function (p) { %>' +
@@ -305,17 +304,10 @@
         '<%- p.name %><span class="visually-hidden"> (<%- p.label %>)</span></li>' +
         '<% }); %>' +
       '</ol>' +
-      '<% if (errorMessage) { %><p class="job-error" role="alert"><%- errorMessage %></p><% } %>' +
-      '<section><h3>Properties</h3><div class="region-properties"></div></section>' +
-      '<section><h3>Steps</h3><div class="region-steps"></div></section>' +
-      '<section><h3>Documents</h3>' +
-        '<% if (documentsNote) { %><p class="muted"><%- documentsNote %></p><% } %>' +
-        '<div class="region-documents"></div></section>'
+      '<% if (errorMessage) { %><p class="job-error" role="alert"><%- errorMessage %></p><% } %>'
     ),
-    regions: {
-      properties: '.region-properties',
-      steps: '.region-steps',
-      documents: '.region-documents',
+    modelEvents: {
+      change: 'render',
     },
     templateContext() {
       const job = this.model;
@@ -325,22 +317,85 @@
         badge: PrintLab.badgeClass(job.get('state')),
         phases: PrintLab.phaseSteps(job.get('state'), job.get('phase')),
         errorMessage: job.get('errorMessage') || null,
-        documentsNote: this.documentsNote(),
       };
+    },
+  });
+
+  /**
+   * A job's page: header, properties, the step timeline and documents. Given the actions' state
+   * and selection, it also has Retry and Reprint, and triggers 'retry:job', 'document:toggle',
+   * 'reprint:documents' and 'selection:clear'.
+   */
+  PrintLab.JobDetailView = Marionette.View.extend({
+    className: 'job-detail',
+    template: _.template(
+      '<nav class="breadcrumb" aria-label="Breadcrumb"><a href="#jobs">Jobs</a>' +
+        '<span class="crumb-sep" aria-hidden="true">›</span>' +
+        '<span aria-current="page"><%- id %></span></nav>' +
+      '<div class="region-header"></div>' +
+      '<div class="region-actions"></div>' +
+      '<section><h3>Properties</h3><div class="region-properties"></div></section>' +
+      '<section><h3>Steps</h3><div class="region-steps"></div></section>' +
+      '<section><h3>Documents</h3>' +
+        '<p class="muted documents-note"><%- documentsNote %></p>' +
+        '<div class="region-reprint"></div>' +
+        '<div class="region-documents"></div></section>'
+    ),
+    regions: {
+      header: '.region-header',
+      actions: '.region-actions',
+      reprint: '.region-reprint',
+      properties: '.region-properties',
+      steps: '.region-steps',
+      documents: '.region-documents',
+    },
+    childViewTriggers: {
+      'retry:job': 'retry:job',
+      'document:toggle': 'document:toggle',
+      'reprint:documents': 'reprint:documents',
+      'selection:clear': 'selection:clear',
+    },
+    templateContext() {
+      return { id: this.model.id, documentsNote: this.documentsNote() };
     },
     /** A note when the job has more documents than the view was given (the API's cap). */
     documentsNote() {
       const shown = this.getOption('documents').length;
-      const total = this.getOption('documentsTotal');
-      if (total === null || total === undefined || total <= shown) return null;
+      const total = this.documentsTotal === undefined
+        ? this.getOption('documentsTotal')
+        : this.documentsTotal;
+      if (total === null || total === undefined || total <= shown) return '';
       return 'Showing the first ' + shown + ' of ' + total + ' documents.'
         + ' The queue tabs count only these.';
     },
+    /** The documents are about to be replaced. */
+    rememberDocumentFocus() {
+      this.getChildView('documents').rememberFocus();
+    },
+    /** The documents changed: redraws the queue tabs (keeping the chosen one) and the note. */
+    refreshDocuments(total) {
+      this.documentsTotal = total;
+      this.el.querySelector('.documents-note').textContent = this.documentsNote();
+      this.getChildView('documents').refresh();
+    },
     onRender() {
+      this.showChildView('header', new PrintLab.JobHeaderView({ model: this.model }));
+      const actionState = this.getOption('actionState');
+      if (actionState) {
+        this.showChildView('actions', new PrintLab.JobActionsView({
+          model: actionState, job: this.model,
+        }));
+      }
       this.showChildView('properties', new PrintLab.JobPropertiesView({ model: this.model }));
       this.showChildView('steps', new PrintLab.StepsView({ collection: this.getOption('steps') }));
+      const selection = this.getOption('selection');
+      if (selection) {
+        this.showChildView('reprint', new PrintLab.ReprintBarView({
+          model: actionState, selection,
+        }));
+      }
       this.showChildView('documents', new PrintLab.DocumentsView({
-        collection: this.getOption('documents'),
+        collection: this.getOption('documents'), selection, actionState,
       }));
     },
   });
