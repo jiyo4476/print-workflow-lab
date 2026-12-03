@@ -65,8 +65,12 @@ referenced from every page with `MPO` and `IPO`. The reprint step can then use e
     ERS
   ERG
   ```
-- **FR-2** If the document already has a resource group, the overlay is added to it rather than
-  in a second group. Reprinting a document that already has the overlay doesn't add another.
+  The group is the print file level resource group, written before the `BDT`: MO:DCA IS/3
+  allows a resource group only there (resource groups inside a document belong to the retired
+  IS/2 interchange set).
+- **FR-2** If the file already has a print file level resource group, the overlay is added to it
+  rather than in a second group. Reprinting a document that already has the overlay doesn't add
+  another.
 - **FR-3** Every page maps the overlay with an `MPO` (Map Page Overlay) inside its `BAG … EAG`,
   and places it with an `IPO` (Include Page Overlay) after `EAG`. The position comes from the
   same step param as PRD-15's mark, converted to the page's units. Left out, the overlay sits

@@ -74,8 +74,8 @@ public final class AfpReprintMark {
         /** A presentation text object with the mark on each page (PRD-15). */
         TEXT,
         /**
-         * A reprint page overlay, defined once in an inline resource group before the first page
-         * group and placed on every page with an MPO and an IPO (PRD-21).
+         * A reprint page overlay, defined once in the print file level resource group (before the
+         * BDT) and placed on every page with an MPO and an IPO (PRD-21).
          */
         OVERLAY
     }
@@ -90,9 +90,9 @@ public final class AfpReprintMark {
      * Copies the AFP document {@code in} to {@code out} with the reprint marks added. The output
      * is not closed.
      *
-     * <p>With {@link Style#OVERLAY}, the {@value OverlayWriter#NAME} overlay is written as an
-     * inline resource group just before the document's first page group, unless the document
-     * already has it, and each page that doesn't already include it gets an MPO and an IPO.
+     * <p>With {@link Style#OVERLAY}, the {@value OverlayWriter#NAME} overlay is written into the
+     * print file level resource group before the BDT (a new one if there is none), unless the
+     * file already has it, and each page that doesn't already include it gets an MPO and an IPO.
      *
      * @param parentJobId the id of the job the reprint came from, which the TLE holds
      * @param text the mark's text, in the EBCDIC code page the generator uses
@@ -122,15 +122,17 @@ public final class AfpReprintMark {
                     }
                     continue;
                 }
-                // The overlay goes into the document's first resource group, just before its ERG,
-                // or in a new group before the first page group if there is none.
+                // MO:DCA IS/3 allows a resource group only at print file level, before the first
+                // BDT. The overlay goes into that group, just before its ERG, or into a new group
+                // just before the BDT if there is none. A file with no BDT gets the group before
+                // its first page group.
                 if (!overlayDone && field.type() == FieldType.ERG) {
                     if (!overlayPresent) {
                         OverlayWriter.writeResource(writer, text);
                     }
                     overlayDone = true;
-                } else if (!overlayDone && (field.type() == FieldType.BNG
-                        || field.type() == FieldType.BPG)) {
+                } else if (!overlayDone && (field.type() == FieldType.BDT
+                        || field.type() == FieldType.BNG || field.type() == FieldType.BPG)) {
                     if (!overlayPresent) {
                         OverlayWriter.writeResourceGroup(writer, text);
                     }

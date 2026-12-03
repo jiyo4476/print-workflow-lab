@@ -79,14 +79,27 @@ public class ReprintOverlayTest {
     }
 
     @Test
+    public void overlayGroupComesBeforeTheDocument() throws IOException {
+        // MO:DCA IS/3 allows a resource group only at print file level, before the BDT.
+        List<StructuredField> marked = fields(markOverlay(generated(2, 3)));
+
+        int bdt = indexOf(marked, FieldType.BDT);
+        assertThat(indexOf(marked, FieldType.BRG)).as("the new resource group").isZero();
+        assertThat(indexOfNamed(marked, FieldType.BMO)).as("overlay definition").isLessThan(bdt);
+        assertThat(indexOf(marked, FieldType.ERG)).as("end of the resource group")
+                .isEqualTo(bdt - 1);
+        assertThat(count(marked, FieldType.BRG)).as("resource groups").isEqualTo(1);
+    }
+
+    @Test
     public void existingResourceGroupGetsOverlayAdded() throws IOException {
-        // A document with its own resource group before its first page: the overlay goes into
-        // that group, before its ERG, rather than in a second group (PRD-21, FR-2).
+        // A file with its own print file level resource group (before the BDT): the overlay goes
+        // into that group, before its ERG, rather than in a second group (PRD-21, FR-2).
         ByteArrayOutputStream out = new ByteArrayOutputStream();
         AfpWriter afp = new AfpWriter(out);
-        afp.begin(FieldType.BDT, "RUN");
         afp.begin(FieldType.BRG, "RESGRP00");
         afp.end(FieldType.ERG);
+        afp.begin(FieldType.BDT, "RUN");
         afp.begin(FieldType.BNG, "S0000001");
         afp.begin(FieldType.BPG, "P0000001");
         afp.write(FieldType.BAG, new byte[0]);
