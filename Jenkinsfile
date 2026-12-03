@@ -1,9 +1,10 @@
-// Jenkins pipeline for print-workflow-lab: build, test, then deploy to the Docker daemon behind Jenkins.
+// Jenkins pipeline for print-workflow-lab, the project's only CI: build and test every branch and
+// pull request, and deploy `main` to the Docker daemon behind Jenkins.
 //
-// Loaded from this file: Configure > Pipeline > Definition "Pipeline script from SCM", Script Path
-// "Jenkinsfile". docs/CI.md has the full job setup.
-//
-// The script checks the repository out itself. That's why skipDefaultCheckout is set.
+// Meant for a multibranch job (docs/CI.md has the setup), which also reports each build to GitHub
+// as a commit status. It still runs as a plain "Pipeline script from SCM" job, which builds the
+// BRANCH parameter. The script checks the repository out itself in either case, which is why
+// skipDefaultCheckout is set.
 //
 // Jenkins runs in a container and reaches Docker through the dind sidecar (DOCKER_HOST is
 // tcp://docker:2376, set in the Jenkins compose file). Every stage runs in a pinned container
@@ -12,12 +13,19 @@
 //
 // This file holds no credentials. Anything secret belongs in the Jenkins credential store.
 //
-// Needs plugins: Pipeline, Git, Docker Pipeline, JUnit, Timestamper.
+// Needs plugins: Pipeline, Git, GitHub Branch Source, Docker Pipeline, Credentials Binding, JUnit,
+// Timestamper.
 //
-// Pinned versions (update them together, and keep the repo's CI and pom.xml in step):
+// Pinned versions (update them together, and keep pom.xml in step):
 //   JDK     eclipse-temurin 21.0.13_9 (Ubuntu noble)   builds and tests the WAR
 //   Node    26.13.1 LTS "Lithium" (Alpine)              runs the dashboard's Mocha tests
 //   Tomcat  10.1.62 on Temurin 21 (Ubuntu noble)        runs the WAR in the deployed container
+
+// Only `main` deploys. BRANCH_NAME is set by a multibranch job; a pull request's build is named
+// PR-<number>, so it never reaches the deploy stages or the database credential they use.
+def deploys() {
+    return params.DEPLOY && (!env.BRANCH_NAME || env.BRANCH_NAME == 'main')
+}
 
 // Puts back the container the deploy set aside, with the image and settings it was started with.
 // The Deploy and Smoke test stages both use it, so a failure in either restores the old app. If
@@ -39,9 +47,10 @@ pipeline {
     agent any
 
     parameters {
-        string(name: 'BRANCH', defaultValue: 'main', description: 'Branch to build')
+        string(name: 'BRANCH', defaultValue: 'main',
+                description: 'Branch to build (ignored by a multibranch job)')
         booleanParam(name: 'DEPLOY', defaultValue: true,
-                description: 'Deploy the build to Docker (dind) after the tests pass')
+                description: 'Deploy a main build to Docker (dind) after the tests pass')
         string(name: 'HOST_PORT', defaultValue: '8086',
                 description: 'Port the app is published on, on the dind daemon')
     }
@@ -69,18 +78,18 @@ pipeline {
         // user (1000:1000), which owns the workspace but can't write to the image's home folder.
         MAVEN_USER_HOME = "${WORKSPACE}/.cache/maven"
         npm_config_cache = "${WORKSPACE}/.cache/npm"
-        // PRD-13: a throwaway PostgreSQL on its own network, for the repository tests. The name
-        // is fixed because builds don't run concurrently (disableConcurrentBuilds).
-        PG_CONTAINER = 'pwl-postgres-test'
-        PG_NETWORK = 'pwl-postgres-test'
+        // PRD-13: a throwaway PostgreSQL on its own network, for the repository tests. Branches
+        // and pull requests build at the same time, so each executor has its own names.
+        PG_CONTAINER = "pwl-postgres-test-${env.EXECUTOR_NUMBER}"
+        PG_NETWORK = "pwl-postgres-test-${env.EXECUTOR_NUMBER}"
         PG_IMAGE = 'postgres:17-alpine@sha256:742f40ea20b9ff2ff31db5458d127452988a2164df9e17441e191f3b72252193'
     }
 
     options {
         buildDiscarder(logRotator(numToKeepStr: '20'))
         timeout(time: 30, unit: 'MINUTES')
-        // Queue a second build rather than abort the first: aborting mid-deploy could leave
-        // the app stopped with no rollback.
+        // Per branch. Queue a second build rather than abort the first: aborting
+        // mid-deploy could leave the app stopped with no rollback.
         disableConcurrentBuilds()
         skipDefaultCheckout(true)
         timestamps()
@@ -90,7 +99,13 @@ pipeline {
         stage('Checkout') {
             steps {
                 sh 'find . -mindepth 1 -maxdepth 1 ! -name .cache -exec rm -rf {} +'
-                git url: env.SCM_URL, branch: params.BRANCH
+                script {
+                    if (env.BRANCH_NAME) {
+                        checkout scm
+                    } else {
+                        git url: env.SCM_URL, branch: params.BRANCH
+                    }
+                }
                 sh 'test -x mvnw && test -f package-lock.json'
             }
         }
@@ -138,12 +153,12 @@ pipeline {
                 docker {
                     image 'eclipse-temurin:21.0.13_9-jdk-noble@sha256:bc12ebd88ffa6dda0092940e179365b05aef8d813b867f9df5a1f168c9a44feb'
                     // Joins the network the Start PostgreSQL stage created (PG_NETWORK).
-                    args '--network pwl-postgres-test'
+                    args "--network ${env.PG_NETWORK}"
                     reuseNode true
                 }
             }
             environment {
-                PRINTLAB_TEST_POSTGRES_URL = 'jdbc:postgresql://pwl-postgres-test:5432/pwl'
+                PRINTLAB_TEST_POSTGRES_URL = "jdbc:postgresql://${env.PG_CONTAINER}:5432/pwl"
                 PRINTLAB_TEST_POSTGRES_USER = 'postgres'
             }
             steps {
@@ -170,7 +185,7 @@ pipeline {
         }
 
         stage('Build image') {
-            when { expression { params.DEPLOY } }
+            when { expression { deploys() } }
             steps {
                 // Only the WAR goes into the build context, not the workspace and its caches.
                 // When the repo gets its own Dockerfile (plan PR 18), build from that instead.
@@ -193,7 +208,7 @@ pipeline {
         }
 
         stage('Deploy') {
-            when { expression { params.DEPLOY } }
+            when { expression { deploys() } }
             steps {
                 script {
                     // If the new container can't start, the old one must come back up.
@@ -233,7 +248,7 @@ pipeline {
         }
 
         stage('Smoke test') {
-            when { expression { params.DEPLOY } }
+            when { expression { deploys() } }
             steps {
                 // Tomcat needs a few seconds to unpack and start the WAR.
                 sh '''
@@ -287,9 +302,9 @@ pipeline {
         success {
             // The project builds a WAR, not a JAR.
             archiveArtifacts artifacts: 'target/*.war', fingerprint: true
-            echo(params.DEPLOY
+            echo(deploys()
                     ? "Deployed ${env.IMAGE_REPO}:${env.BUILD_NUMBER}: http://${env.DEPLOY_HOST}:${params.HOST_PORT}/"
-                    : 'Tests passed; not deployed (DEPLOY is off)')
+                    : 'Tests passed; not deployed (not main, or DEPLOY is off)')
         }
         cleanup {
             sh 'find . -mindepth 1 -maxdepth 1 ! -name .cache -exec rm -rf {} +'

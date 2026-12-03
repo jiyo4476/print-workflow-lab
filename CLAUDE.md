@@ -33,8 +33,9 @@ npx mocha --grep marionetteIsVersion4           # one dashboard test; passing a 
                                                 # runs every spec because .mocharc.json lists them
 ```
 
-CI (`.github/workflows/ci.yml`) runs `./mvnw -B verify` and `npm ci --ignore-scripts && npm test`.
-Both must be green. (Q-10 decided to move CI to Jenkins only, in PRD-19.)
+CI is Jenkins only (`Jenkinsfile`, setup in `docs/CI.md`): it runs `./mvnw -B verify`, the
+repository tests on PostgreSQL and `npm ci --ignore-scripts && npm test`, and deploys `main`.
+All must be green. Don't add GitHub Actions workflows (Q-10).
 
 **Coverage gate:** `coverage.line.minimum` in `pom.xml` (JaCoCo; `testdata/` and `App` are
 excluded). Never lower it to get a change through; add tests. To raise it, set it to the
