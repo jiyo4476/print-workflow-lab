@@ -110,6 +110,19 @@ Decisions for this PR are tracked in [`docs/OPEN_QUESTIONS.md`](../OPEN_QUESTION
   an operator can watch a child job complete.
 - **Decided:** after **Retry** the page says the retry is queued, since the job can still read
   `ERROR`, and keeps refreshing until its step history changes.
+- **Found while building:** a resumed job is saved as `ERROR`, with a `RETRIED` step last, until
+  the resumed step finishes. The job page treats that as still running and keeps refreshing. The
+  jobs list shows `ERROR` for that time, and a page opened during a retry offers **Retry**, which
+  the server refuses with 409. Showing `PROCESSING` instead would need another way to recover a
+  job whose app stopped mid-retry, so the server is unchanged.
+- **Decided:** a selection belongs to the page on screen. It clears on paging, on a new search and
+  on leaving, so a reprint never includes documents the operator can't see on that page. (A job
+  page's queue tabs do hide ticked rows; the count by the button includes them.)
+- **Decided:** the dashboard keeps no jobs collection between pages, so "the affected collection
+  refreshes" (FR-5) means the child job's page loads and is watched, and the jobs list loads
+  afresh when opened.
+- **Decided:** a reprint that got no answer keeps its idempotency key until the page is reloaded,
+  so sending the same documents again returns the child already made, even after leaving the page.
 - **Decided (Q-08):** the Exceptions view uses `GET /api/documents?queue=exceptions` with
   `limit` and `offset`; there's no dedicated exceptions endpoint.
 

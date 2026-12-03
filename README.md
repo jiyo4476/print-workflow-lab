@@ -700,14 +700,20 @@ Ctrl+C. To deploy to your own Tomcat instead, copy the WAR into its `webapps/` f
   (`/webjars/...`), so there's no JavaScript build step. The app code is plain scripts in
   `src/main/webapp/js/`.
 
-The dashboard's hash routes (PRD-16):
+The dashboard's hash routes (PRD-16 and PRD-17):
 
 | Route | Shows |
 |---|---|
 | `#jobs` (also `#` and any unknown route) | The jobs list: state, phase, current step, document count and start time. It refreshes every 5 seconds, keeps the selected job selected, and stops when you leave it. A failed refresh keeps the list and shows a stale banner with **Retry**. `#jobs?state=ERROR` lists only failed jobs |
-| `#jobs/{id}` | One job: the six phases, properties, the step timeline with durations, and its documents. The **queue** tabs filter the documents already loaded, without another request. At most 500 documents load; the page says when there are more |
-| `#search?property=&value=&offset=` | Documents matching an account number, name or zip, 50 a page with Previous and Next. The page is in the URL, so back, forward and bookmarks return to it |
+| `#jobs/{id}` | One job: the six phases, properties, the step timeline with durations, and its documents. The **queue** tabs filter the documents already loaded, without another request. At most 500 documents load; the page says when there are more. A failed job has **Retry**, and ticked documents have **Reprint**. An unfinished job refreshes every 3 seconds |
+| `#search?property=&value=&offset=` | Documents matching an account number, name or zip, 50 a page with Previous and Next. The page is in the URL, so back, forward and bookmarks return to it. Results can be ticked and reprinted |
+| `#exceptions?offset=` | Documents in the `exceptions` queue of every job, 50 a page, which can be ticked and reprinted |
 | `#documents/{id}/structure` | An AFP file's page groups and fields, or a PDF's pages and operators, with nodes that collapse and expand, and **Expand all** / **Collapse all**. Trees over 2,000 nodes start collapsed; Expand all is off over 5,000. `?job={id}` adds the job to the breadcrumb |
+
+**Retry** and **Reprint** ask for confirmation, send one request at a time and show the API's
+message if it is refused. A reprint takes one job's documents, so ticking one disables other jobs'
+rows; the ticks clear when you change page or search again. After a reprint the dashboard opens
+the child job. Both need a database and running input devices.
 
 Every value is shown as text (`<%- %>` in the templates; `security.test.mjs` checks for `<%=`).
 The five-second refresh suits a demo. A production console would use push or a longer interval.
@@ -821,6 +827,6 @@ The step-by-step plan is in [`docs/PR_PLAN.md`](docs/PR_PLAN.md), with a require
 - [x] Workflow phases (receive, prepare, assemble, print, insert, complete), as in
       ProcessDirector
 - [x] Marionette dashboard: jobs by phase and step, document search, structure view
-- [ ] Dashboard actions: reprint selected documents, retry a failed job, exception queue (PRD-17)
+- [x] Dashboard actions: reprint selected documents, retry a failed job, exception queue (PRD-17)
 - [ ] Docker Compose setup
 - [ ] CI/CD: Jenkins running locally in Docker, deploying to a k3s server on ARM

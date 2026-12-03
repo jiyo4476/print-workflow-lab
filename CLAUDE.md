@@ -235,6 +235,8 @@ report's line total rounded *down* to two decimals, in its own commit.
   `js/*.js` (an IIFE namespace `PrintLab`; `main.js` starts the app). The tests in
   `src/test/js/support/dashboard-dom.mjs` load the same scripts into jsdom, mapping WebJar URLs to
   `node_modules`, skip `main.js`, and stub `Backbone.ajax`.
+  Only `ActionsController` POSTs (PRD-17); views trigger `retry:job`, `reprint:documents`,
+  `document:toggle` and `selection:clear`, and a job page refreshes its models in place.
 
 ## Rules that tests enforce or the plan requires
 
