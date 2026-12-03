@@ -79,17 +79,33 @@ the place the Java and JavaScript skills show up together.
 - **Entities** (`js/entities/`): `Job` / `JobCollection` (`url: 'api/jobs'`), `Document` /
   `DocumentCollection`, `StructureNode`.
 - **Controllers** (`Marionette.MnObject`): `JobsController` (polling, abort, `onDestroy` clears
-  timer), `SearchController`, `StructureController`.
+  timer), `JobDetailController`, `SearchController`, `StructureController`.
 - **Views** (`js/views/`):
   - `JobsListView`: a `CollectionView` of `JobRowView` with an `emptyView`, using
     `childViewTriggers`.
   - `JobDetailView`: regions for properties, the step timeline and documents; `DocumentsView`
     switches queues with `setFilter`.
-  - `SearchView`: `ui` hash plus `triggers: { 'submit form': 'search:submit' }`.
+  - `SearchView`: reads its form in `events` and emits `search:submit` and `page:change`.
   - `StructureView`: a recursive `CollectionView`.
 - Views only render and emit intent; no View references another View or a controller.
 - Tests use `Backbone.ajax` stubs (no network) and Sinon fake timers for polling. Add `sinon` as
   a dev dependency in this PR.
+
+## Added in review
+
+A UI/UX review of the first build added these. They are in scope for this PR.
+
+- **FR-3** A row redraws when a refresh changes its job. A failed refresh keeps the list and
+  shows a stale banner with Retry; only a failed first load shows the error page.
+- **FR-10** `#jobs?state=ERROR` lists only failed jobs. A Started column shows when each began.
+- **FR-11** Job detail shows the six phases and each step's duration. Breadcrumbs link back;
+  structure links carry `?job=`. Each route sets the document title and marks its nav link.
+- **FR-12** Job detail loads at most 500 documents and says when the job has more. Paging a
+  job's documents is left to a later item.
+- **FR-13** A structure tree over 2,000 nodes starts collapsed. Expand all and Collapse all are
+  offered; Expand all is off over 5,000 nodes.
+- **FR-14** API health is checked again every 30 s.
+- **NFR-3** Keyboard focus survives a poll, a row redraw and a node toggle.
 
 ## Acceptance criteria
 
