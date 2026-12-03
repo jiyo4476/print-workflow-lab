@@ -36,9 +36,9 @@ import org.apache.pdfbox.pdmodel.font.Standard14Fonts;
  * <p>Params: {@code text} (default {@code REPRINT}); {@code size} in points for the PDF mark
  * (default 12); {@code position} as {@code [x, y]} in inches from the top-left of the page. Left
  * out, the position is right-aligned, {@value AfpReprintMark#DEFAULT_TOP_INCHES} inch from the
- * top. {@code mark} picks how AFP pages are marked: {@code text} (default, PRD-15) or
- * {@code overlay} (PRD-21, a page overlay defined once in the document). It doesn't change PDF
- * marks.
+ * top. With {@code mark: overlay} the default is 1 inch in from the top-left corner instead.
+ * {@code mark} picks how AFP pages are marked: {@code text} (default, PRD-15) or {@code overlay}
+ * (PRD-21, a page overlay defined once in the document). It doesn't change PDF marks.
  */
 public final class MarkReprintStep implements Step {
 
@@ -64,7 +64,9 @@ public final class MarkReprintStep implements Step {
         this.style = style(params.string("mark", "text"));
         List<String> items = params.optionalStringList("position");
         if (items.isEmpty()) {
-            this.position = AfpReprintMark.Position.DEFAULT;
+            this.position = style == AfpReprintMark.Style.OVERLAY
+                    ? AfpReprintMark.Position.OVERLAY_DEFAULT
+                    : AfpReprintMark.Position.DEFAULT;
             return;
         }
         if (items.size() != 2) {

@@ -38,6 +38,8 @@ public final class AfpReprintMark {
     public record Position(Double x, double y) {
 
         public static final Position DEFAULT = new Position(null, DEFAULT_TOP_INCHES);
+        /** The default for the overlay style: 1 inch from the top-left corner, clear of the text. */
+        public static final Position OVERLAY_DEFAULT = new Position(1.0, 1.0);
     }
 
     /** One field of a page, either as read from the input or new. */

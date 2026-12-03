@@ -69,8 +69,10 @@ referenced from every page with `MPO` and `IPO`. The reprint step can then use e
   in a second group. Reprinting a document that already has the overlay doesn't add another.
 - **FR-3** Every page maps the overlay with an `MPO` (Map Page Overlay) inside its `BAG … EAG`,
   and places it with an `IPO` (Include Page Overlay) after `EAG`. The position comes from the
-  same step param as PRD-15's mark, converted to the page's units.
-- **FR-4** `mark: text` (the default until this PR is checked in a viewer) keeps PRD-15's
+  same step param as PRD-15's mark, converted to the page's units. Left out, the overlay sits
+  1 inch in from the top-left corner, clear of the statement's text (the text mark keeps its
+  right-aligned default).
+- **FR-4** `mark: text` (the default) keeps PRD-15's
   behavior; `mark: overlay` uses FR-1 to FR-3. The `Reprint` TLE is added either way.
 - **FR-5** `dump-afp` shows the overlay name and position for `MPO` and `IPO`, and the resource
   type for `BRS`.

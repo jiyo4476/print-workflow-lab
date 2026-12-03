@@ -159,6 +159,31 @@ public class MarkReprintStepTest {
     }
 
     @Test
+    public void overlayStyleWithoutPositionPlacesTheOverlayOneInchFromTopLeft() throws Exception {
+        Path afp = afpFile(tmp.resolve("a.afp"));
+        job.documents().add(new Document(1, afp, Map.of(), 1));
+        job.properties().put("parentJobId", "job-parent");
+
+        new MarkReprintStep(Map.<String, Object>of("mark", "overlay")).execute(job);
+
+        byte[] marked = Files.readAllBytes(job.documents().get(0).file());
+        dev.yjimmy.printlab.afp.OverlayWriter.Placement placement = null;
+        try (dev.yjimmy.printlab.afp.AfpReader reader = new dev.yjimmy.printlab.afp.AfpReader(
+                new java.io.ByteArrayInputStream(marked))) {
+            while (reader.hasNext() && placement == null) {
+                dev.yjimmy.printlab.afp.StructuredField field = reader.next();
+                if (field.type() == dev.yjimmy.printlab.afp.FieldType.IPO) {
+                    placement = dev.yjimmy.printlab.afp.OverlayWriter
+                            .readIncludePageOverlay(field.data());
+                }
+            }
+        }
+        assertThat(placement).isNotNull();
+        assertThat(placement.x()).as("x, 1 inch in at 1440 units per inch").isEqualTo(1440);
+        assertThat(placement.y()).as("y, 1 inch down").isEqualTo(1440);
+    }
+
+    @Test
     public void markingAfpAgainDoesNotMarkItTwice() throws Exception {
         job.documents().add(new Document(1, afpFile(tmp.resolve("a.afp")), Map.of(), 1));
         job.properties().put("parentJobId", "job-parent");
