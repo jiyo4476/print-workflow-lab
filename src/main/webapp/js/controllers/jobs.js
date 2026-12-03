@@ -83,7 +83,8 @@
    * After a load, `watch()` keeps the page current while the job is unfinished: it refreshes the
    * same job, documents and steps in place, so views redraw from their events. `awaitRetry()`
    * does the same for a failed job whose retry is queued, until its step history changes and
-   * the resumed step has finished or the job is processing ('retry:started'). Events: 'documents:changed', 'refreshed', 'stale'.
+   * the resumed step has finished or the job is processing ('retry:started'). Events:
+   * 'documents:changed', 'refreshed', 'stale'.
    */
   PrintLab.JobDetailController = Marionette.MnObject.extend({
     /** {@code timers} (default: the window's) can be swapped for a test clock. */

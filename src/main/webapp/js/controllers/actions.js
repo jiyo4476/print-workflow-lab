@@ -4,8 +4,9 @@
  * at a time.
  *
  * `state` is what a view shows: {busy, waiting, message, error, errorFrom, stale}. `busy` is the
- * action in flight ('retry', 'reprint' or false); `waiting` is a queued retry whose job hasn't moved yet. Destroying the controller
- * (the app does when the page is left) aborts the request, so a late answer touches nothing.
+ * action in flight ('retry', 'reprint' or false); `waiting` is a queued retry whose job hasn't
+ * moved yet. Destroying the controller (the app does when the page is left) aborts the request, so
+ * a late answer touches nothing.
  *
  * `selection` is the documents ticked for a reprint: {ids, jobId}. They are all of one job,
  * since a reprint takes one job's documents (Q-06).
