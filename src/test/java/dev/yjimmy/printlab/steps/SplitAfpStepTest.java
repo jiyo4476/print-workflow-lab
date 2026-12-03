@@ -7,14 +7,20 @@ import static org.junit.Assert.assertThrows;
 import dev.yjimmy.printlab.afp.AfpFormatException;
 import dev.yjimmy.printlab.afp.AfpFraming;
 import dev.yjimmy.printlab.afp.AfpReader;
+import dev.yjimmy.printlab.afp.AfpReprintMark;
 import dev.yjimmy.printlab.afp.Ebcdic;
 import dev.yjimmy.printlab.afp.FieldType;
+import dev.yjimmy.printlab.afp.OverlayWriter;
 import dev.yjimmy.printlab.afp.StructuredField;
 import dev.yjimmy.printlab.testdata.AfpFramer;
+import dev.yjimmy.printlab.testdata.StatementAfpGenerator;
+import dev.yjimmy.printlab.testdata.StatementDataGenerator;
 import dev.yjimmy.printlab.testsupport.AfpBytes;
 import dev.yjimmy.printlab.testsupport.TestJobs;
 import dev.yjimmy.printlab.workflow.Document;
 import dev.yjimmy.printlab.workflow.Job;
+import java.io.ByteArrayInputStream;
+import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.nio.file.Files;
@@ -481,6 +487,33 @@ public class SplitAfpStepTest {
 
         assertThat(e.getMessage()).contains("Unknown framing 'blocked'")
                 .contains("strict, padded, rdw, bdw or auto");
+    }
+
+    @Test
+    public void overlayInResourceGroupSurvivesSplit() throws Exception {
+        ByteArrayOutputStream generated = new ByteArrayOutputStream();
+        StatementAfpGenerator.write(new StatementDataGenerator(7).generate(3, 0), generated);
+        ByteArrayOutputStream marked = new ByteArrayOutputStream();
+        AfpReprintMark.mark(new ByteArrayInputStream(generated.toByteArray()), marked,
+                "job-parent", "REPRINT", AfpReprintMark.Position.DEFAULT,
+                AfpReprintMark.Style.OVERLAY);
+
+        Job job = split(marked.toByteArray(), Map.of());
+
+        assertThat(job.documents()).as("documents").hasSize(3);
+        for (Document doc : job.documents()) {
+            List<StructuredField> fields = fields(doc.file());
+            long overlays = fields.stream().filter(f -> f.type() == FieldType.BMO
+                    && OverlayWriter.isReprintName(f.data())).count();
+            long pages = fields.stream().filter(f -> f.type() == FieldType.BPG).count();
+            long includes = fields.stream().filter(f -> f.type() == FieldType.IPO
+                    && OverlayWriter.isReprintName(f.data())).count();
+            assertThat(overlays).as("overlay definition in document " + doc.sequence())
+                    .isEqualTo(1);
+            assertThat(pages).as("pages in document " + doc.sequence()).isGreaterThan(0);
+            assertThat(includes).as("overlay placements in document " + doc.sequence())
+                    .isEqualTo(pages);
+        }
     }
 
     /** Three one-group documents of one, two and three pages, as a strict AFP file. */
