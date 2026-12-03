@@ -17,6 +17,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
+import java.util.regex.Pattern;
 
 /**
  * The documents endpoints (PRD-14):
@@ -33,6 +34,7 @@ public class DocumentsServlet extends JsonServlet {
 
     static final int DEFAULT_LIMIT = 50;
     static final int MAX_LIMIT = 500;
+    private static final Pattern IDEMPOTENCY_KEY = Pattern.compile("[\\x21-\\x7e]{1,255}");
 
     @Override
     protected void doGet(HttpServletRequest req, HttpServletResponse resp) throws IOException {
@@ -51,7 +53,8 @@ public class DocumentsServlet extends JsonServlet {
 
     /**
      * {@code POST /api/documents/reprint} with the JSON body {@code {"documentIds": [...]}}: a new
-     * child job with just those documents, answered 201 with its id (PRD-15).
+     * child job with just those documents, answered 201 with its id (PRD-15). With an
+     * {@code Idempotency-Key} header, a repeat of the request gets the same child (PRD-17).
      */
     @Override
     protected void doPost(HttpServletRequest req, HttpServletResponse resp) throws IOException {
@@ -65,9 +68,20 @@ public class DocumentsServlet extends JsonServlet {
             throw new ApiException(503, "reprinting needs the input devices running and a"
                     + " workflows/reprint.yaml");
         }
-        ReprintService.Accepted accepted = reprints.reprint(documentIds(req));
+        ReprintService.Accepted accepted =
+                reprints.reprint(documentIds(req), idempotencyKey(req));
         writeJson(resp, 201, Map.of("jobId", accepted.jobId(),
                 "parentJobId", accepted.parentJobId(), "documents", accepted.documents()));
+    }
+
+    /** The {@code Idempotency-Key} header, or {@code null} if the request has none. */
+    private static String idempotencyKey(HttpServletRequest req) {
+        String key = req.getHeader("Idempotency-Key");
+        if (key != null && !IDEMPOTENCY_KEY.matcher(key).matches()) {
+            throw ApiException.badRequest(
+                    "an Idempotency-Key is 1 to 255 printable ASCII characters without spaces");
+        }
+        return key;
     }
 
     /** The {@code documentIds} array in the request's JSON body. */

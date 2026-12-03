@@ -51,6 +51,18 @@ public class JdbcJobStoreTest {
     }
 
     @Test
+    public void reprintKeyIsStoredWithItsJobAndGoesWhenTheJobDoes() throws Exception {
+        store.saveReprint(job, "key-1", "hash-1");
+
+        assertThat(store.findReprintKey("key-1")).contains(new ReprintKey(job.id(), "hash-1"));
+        assertThat(store.findReprintKey("key-2")).isEmpty();
+
+        store.deleteJob(job.id());
+
+        assertThat(store.findReprintKey("key-1")).isEmpty();
+    }
+
+    @Test
     public void changedDocumentsAreRewritten() throws Exception {
         store.save(job);
         job.documents().add(new Document(2, null, Map.of("accountNumber", "222"), 2));

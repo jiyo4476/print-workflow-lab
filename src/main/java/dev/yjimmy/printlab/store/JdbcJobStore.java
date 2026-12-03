@@ -40,6 +40,29 @@ public final class JdbcJobStore implements JobStore {
 
     @Override
     public void save(Job job) throws IOException {
+        save(job, c -> { });
+    }
+
+    /**
+     * Saves a new reprint job and the Idempotency-Key it was asked with, in one transaction, so
+     * neither is ever there without the other.
+     */
+    public void saveReprint(Job job, String key, String requestHash) throws IOException {
+        save(job, c -> jobs.insertReprintKey(c, key, requestHash, job.id()));
+    }
+
+    /** What was recorded under an Idempotency-Key, or empty if no reprint has used it. */
+    public Optional<ReprintKey> findReprintKey(String key) throws IOException {
+        return read(c -> jobs.findReprintKey(c, key));
+    }
+
+    /** More writes that belong in a save's transaction, after the job's own rows. */
+    @FunctionalInterface
+    private interface Write {
+        void run(Connection c) throws SQLException;
+    }
+
+    private void save(Job job, Write also) throws IOException {
         try (Connection c = db.connect()) {
             boolean autoCommit = c.getAutoCommit();
             c.setAutoCommit(false);
@@ -52,6 +75,7 @@ public final class JdbcJobStore implements JobStore {
                 if (finished || !job.documents().equals(savedDocuments.get(job.id()))) {
                     documents.replaceAll(c, job.id(), job.documents());
                 }
+                also.run(c);
                 c.commit();
                 if (finished) {
                     savedDocuments.remove(job.id());

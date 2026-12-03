@@ -26,7 +26,8 @@ public class MigrationTest {
                 }
             }
             assertThat(tables).contains(
-                    "jobs", "job_properties", "job_steps", "documents", "document_properties");
+                    "jobs", "job_properties", "job_steps", "documents", "document_properties",
+                    "reprint_keys");
         }
     }
 
@@ -34,7 +35,7 @@ public class MigrationTest {
     public void migrationsAreRepeatableNoOpOnSecondRun() throws Exception {
         String url = "jdbc:h2:mem:" + UUID.randomUUID().toString().replace("-", "")
                 + ";MODE=PostgreSQL;DB_CLOSE_DELAY=-1";
-        assertEquals(1, Database.migrate(url, "sa", ""));
+        assertEquals(2, Database.migrate(url, "sa", ""));
         assertEquals(0, Database.migrate(url, "sa", ""));
     }
 }

@@ -1,13 +1,18 @@
 package dev.yjimmy.printlab.web;
 
 import dev.yjimmy.printlab.store.JdbcJobStore;
+import dev.yjimmy.printlab.store.ReprintKey;
 import dev.yjimmy.printlab.store.StoredDocument;
 import dev.yjimmy.printlab.workflow.Document;
 import dev.yjimmy.printlab.workflow.Job;
 import java.io.IOException;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
 import java.util.ArrayList;
+import java.util.HexFormat;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Optional;
@@ -21,6 +26,9 @@ import java.util.stream.Collectors;
  *
  * <p>Nothing is created unless every document is found and all of them come from one job
  * (Q-06), so a bad request leaves no partial reprint behind.
+ *
+ * <p>A request may carry an Idempotency-Key (PRD-17). The key is stored with the child job, so a
+ * repeat of the request, even after a restart, answers with that child instead of making another.
  */
 final class ReprintService {
 
@@ -45,15 +53,26 @@ final class ReprintService {
     }
 
     /**
-     * Creates and queues the child job.
+     * Creates and queues the child job. Synchronized, so two requests with one key can't both
+     * find it unused.
      *
+     * @param key the request's Idempotency-Key, or {@code null} if it has none
      * @throws ApiException 400 if no documents are named, or they come from more than one job;
-     *     404 if one of them doesn't exist; 409 if one has no file in the output folder
+     *     404 if one of them doesn't exist; 409 if one has no file in the output folder, or the
+     *     key was used for different documents
      */
-    Accepted reprint(List<Long> requested) throws IOException {
+    synchronized Accepted reprint(List<Long> requested, String key) throws IOException {
         Set<Long> ids = new LinkedHashSet<>(requested);
         if (ids.isEmpty()) {
             throw ApiException.badRequest("list the ids of the documents to reprint");
+        }
+        String asked = ids.stream().map(String::valueOf).collect(Collectors.joining(","));
+        String hash = sha256(asked);
+        if (key != null) {
+            Optional<ReprintKey> used = jobs.findReprintKey(key);
+            if (used.isPresent()) {
+                return repeat(used.get(), hash, ids.size());
+            }
         }
         List<StoredDocument> docs = new ArrayList<>();
         for (long id : ids) {
@@ -82,8 +101,7 @@ final class ReprintService {
         Files.createDirectories(workDir);
         Path request = workDir.resolve(REQUEST_FILE);
         Files.writeString(request, "parentJobId=" + parent + System.lineSeparator()
-                + "documentIds=" + ids.stream().map(String::valueOf)
-                        .collect(Collectors.joining(",")) + System.lineSeparator());
+                + "documentIds=" + asked + System.lineSeparator());
         Job job = new Job(childId, request, workDir);
         job.properties().put(PARENT_PROPERTY, parent);
         for (int i = 0; i < docs.size(); i++) {
@@ -94,7 +112,11 @@ final class ReprintService {
             Document original = docs.get(i).document();
             job.documents().add(new Document(sequence, copy, original.properties(), sequence));
         }
-        jobs.save(job);
+        if (key == null) {
+            jobs.save(job);
+        } else {
+            jobs.saveReprint(job, key, hash);
+        }
         try {
             queue.submit(job, () -> { });
         } catch (IllegalStateException e) {
@@ -103,6 +125,28 @@ final class ReprintService {
             throw new ApiException(503, e.getMessage());
         }
         return new Accepted(childId, parent, docs.size());
+    }
+
+    /** The answer already given for a key, if the request is the one it was given for. */
+    private Accepted repeat(ReprintKey used, String hash, int documents) throws IOException {
+        if (!used.requestHash().equals(hash)) {
+            throw new ApiException(409, "this Idempotency-Key was already used to reprint"
+                    + " different documents");
+        }
+        String parent = jobs.findJob(used.jobId())
+                .orElseThrow(() -> ApiException.notFound(
+                        "there is no job with id " + used.jobId()))
+                .summary().properties().get(PARENT_PROPERTY);
+        return new Accepted(used.jobId(), parent, documents);
+    }
+
+    private static String sha256(String text) {
+        try {
+            return HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256")
+                    .digest(text.getBytes(StandardCharsets.UTF_8)));
+        } catch (NoSuchAlgorithmException e) {
+            throw new IllegalStateException("every Java runtime has SHA-256", e);
+        }
     }
 
     /** The file's extension with its dot, or an empty string if it has none. */

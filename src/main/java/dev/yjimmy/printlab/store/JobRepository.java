@@ -126,7 +126,33 @@ public final class JobRepository {
                 state, limit, offset);
     }
 
-    /** Deletes the job; its properties, steps and documents go with it. */
+    /** Records that the reprint asked with {@code key} made the job {@code jobId}. */
+    public void insertReprintKey(Connection c, String key, String requestHash, String jobId)
+            throws SQLException {
+        try (PreparedStatement ps = c.prepareStatement(
+                "INSERT INTO reprint_keys (idem_key, request_hash, job_id) VALUES (?, ?, ?)")) {
+            ps.setString(1, key);
+            ps.setString(2, requestHash);
+            ps.setString(3, jobId);
+            ps.executeUpdate();
+        }
+    }
+
+    /** What was recorded under {@code key}, or empty if no reprint has used it. */
+    public Optional<ReprintKey> findReprintKey(Connection c, String key) throws SQLException {
+        try (PreparedStatement ps = c.prepareStatement(
+                "SELECT job_id, request_hash FROM reprint_keys WHERE idem_key = ?")) {
+            ps.setString(1, key);
+            try (ResultSet rs = ps.executeQuery()) {
+                return rs.next()
+                        ? Optional.of(new ReprintKey(rs.getString("job_id"),
+                                rs.getString("request_hash")))
+                        : Optional.empty();
+            }
+        }
+    }
+
+    /** Deletes the job; its properties, steps, documents and reprint key go with it. */
     public boolean delete(Connection c, String jobId) throws SQLException {
         try (PreparedStatement ps = c.prepareStatement("DELETE FROM jobs WHERE id = ?")) {
             ps.setString(1, jobId);
