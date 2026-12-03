@@ -118,7 +118,9 @@ referenced from every page with `MPO` and `IPO`. The reprint step can then use e
 - Unit — `SplitAfpStepTest.overlayInResourceGroupSurvivesSplit` (each split document keeps the
   overlay and its placements)
 - Manual: open a reprinted AFP document in Papyrus AFP Viewer with each `mark` setting, and
-  confirm both show "REPRINT" in the same place.
+  confirm each shows "REPRINT" on every page at its own default position: `text` near the
+  top-right corner, `overlay` 1 inch in from the top-left. Where the viewer can't draw the font,
+  check with Find text (AC-5).
 
 ## Risks and open questions
 
