@@ -2,7 +2,7 @@
 
 | Plan phase | Size | Depends on | Branch |
 |---|---|---|---|
-| Presentation | S | 17 | `feature/18-docker-demo` |
+| Presentation | S | 17, 21 | `feature/18-docker-demo` |
 
 ## Summary
 
@@ -54,6 +54,8 @@ to present and easy to check.
   5. Search an account.
   6. Reprint it.
   7. Show the structure view.
+
+  For AFP, it also shows both reprint marks, `mark: text` and `mark: overlay` (PRD-21).
 - **FR-5** The README opens with the concept map and a 30-second GIF, then run instructions, an
   architecture diagram and the roadmap.
 - **FR-6** A `LICENSE` file (MIT) is added.

@@ -4,8 +4,8 @@
 |---|---|---|---|
 | AFP | M | 15 | `feature/21-afp-reprint-overlay` |
 
-> **Order:** added after the plan was written. It builds on PRD-15 and can land any time after
-> it.
+> **Order:** added after the plan was written. It builds on PRD-15 and lands after PRD-17, before
+> PRD-18 and PRD-20.
 
 ## Summary
 
@@ -18,8 +18,9 @@ referenced from every page with `MPO` and `IPO`. The reprint step can then use e
 - Overlays are how production AFP systems add marks, logos and forms: the content is defined
   once and placed on as many pages as needed. Building one shows AFP resources, not just page
   text, which is the more interview-relevant skill.
-- It reuses PRD-15's `AfpRewriter` and `PageBuilder`, so the new work is the resource and its
-  references.
+- It reuses PRD-15's `PageBuilder`, so the new encoding work is the resource and its references.
+  PRD-15's `AfpReprintMark` streams the document but was built only for the text mark; this PR
+  needs a more general version of it.
 - Keeping both marks lets the demo compare them: the same visible result, built two ways.
 
 ## Users and scenarios
@@ -94,7 +95,7 @@ referenced from every page with `MPO` and `IPO`. The reprint step can then use e
 |---|---|---|
 | AC-1 | With `mark: overlay`, one inline `REPRINT` overlay, and `MPO` + `IPO` on every page | `ReprintOverlayTest.*` |
 | AC-2 | An existing resource group gets the overlay added; reprinting twice adds nothing | `existingResourceGroupGetsOverlayAdded`, `reprintingTwiceDoesNotDuplicateTheOverlay` |
-| AC-3 | `mark: text` still behaves as PRD-15 | `ReprintAfpTest.*` still passes |
+| AC-3 | `mark: text` still behaves as PRD-15 | `AfpReprintMarkTest.*` still passes |
 | AC-4 | The dump decodes the new fields | `DumpAfpTest.dumpShowsOverlayNameAndPositionForMpoAndIpo` |
 | AC-5 | The overlay shows on the page in a real viewer | Manual: Papyrus AFP Viewer screenshot in the PR |
 
@@ -118,5 +119,5 @@ referenced from every page with `MPO` and `IPO`. The reprint step can then use e
 
 ## Definition of done
 
-- Shared DoD, plus: the demo script can show both marks; `docs/OPEN_QUESTIONS.md` Q-07 records
-  that the overlay was built.
+- Shared DoD, plus: `docs/OPEN_QUESTIONS.md` Q-07 records that the overlay was built. (The demo
+  script that shows both marks comes with PRD-18.)

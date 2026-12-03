@@ -36,17 +36,17 @@ starting a PR and record the answer there.
 | 15 | Reprint and retry (AFP reprints marked with a text object per page) | Platform | M | 14 |
 | 16 | Marionette 4 dashboard: jobs, documents, search | Dashboard | L | 14 |
 | 17 | Dashboard actions: reprint, retry, exception queue | Dashboard | M | 15, 16 |
-| 18 | Docker Compose, demo script, README polish | Presentation | S | 17 |
+| 21 | Mark AFP reprints with a page overlay | AFP | M | 15 |
+| 18 | Docker Compose, demo script, README polish | Presentation | S | 17, 21 |
 | 19 | Jenkins CI, running locally in Docker (land right after 0) | Foundation | M | 0 |
 | 20 | Deploy to k3s on ARM | Delivery | M | 18, 19 |
-| 21 | Mark AFP reprints with a page overlay | AFP | M | 15 |
 
 ```
 0 ──► 1 ──► 2
-│     └──► 13 ──► 14 ──► 15 ──► 17 ──► 18 ──► 20
-│          ▲       │     └──► 21            ▲
-│          │       └──► 16 ──┘              │
-├──► 19 ───┴────────────────────────────────┘
+│     └──► 13 ──► 14 ──► 15 ──► 17 ──► 21 ──► 18 ──► 20
+│          ▲       │             ▲                   ▲
+│          │       └──► 16 ──────┘                   │
+├──► 19 ───┴─────────────────────────────────────────┘
 ├──► 3 ──► 4 ──► 5 ──► 6
 ├──► 7 ──► 8 ──► 10
 │     ├──► 9
@@ -61,7 +61,8 @@ routing — the most interview-relevant topics — without the platform work. Th
 
 PRs 19, 20 and 21 were added after the plan was written (CI/CD moved to Jenkins and k3s, and the
 AFP overlay was split out of PR 15), so their numbers don't show their order: PR 19 lands right
-after PR 0, PR 21 any time after PR 15, and PR 20 comes last.
+after PR 0, PR 21 comes after PR 17 and before PR 18 (so the demo script can show both reprint
+marks), and PR 20 comes last. The table lists the last items in the order they land.
 
 Branch naming: `feature/NN-short-name` (e.g. `feature/03-afp-reader`).
 
@@ -862,7 +863,7 @@ inside it.
 - Known gap: reprint double submit is not guarded until PR 17 (see there)
 - Manual: "REPRINT" shows in Papyrus AFP Viewer (screenshot in the PR).
 
-### PR 21 — Mark AFP reprints with a page overlay `M` (any time after PR 15)
+### PR 21 — Mark AFP reprints with a page overlay `M` (before PR 18)
 
 **Goal:** the production way to mark pages: a `REPRINT` overlay defined once as a resource and
 referenced from every page ([PRD-21](prd/PRD-21-afp-reprint-overlay.md), Q-07).
@@ -997,7 +998,7 @@ DOM and Ajax. Served by Tomcat from the WAR (`src/main/webapp/`); no build step.
   stage is needed, because the dashboard libraries are inside the WAR as WebJars.
 - `docker compose up` starts Tomcat and PostgreSQL with mounted `hotfolder/` and `output/`
   (`PRINTLAB_HOME` and the JDBC settings from PR 14 come from the compose file).
-- `docs/DEMO.md`: the 5-minute walkthrough, step by step.
+- `docs/DEMO.md`: the 5-minute walkthrough, step by step, showing both AFP reprint marks (PR 21).
 - README: architecture diagram, a 30-second GIF of the demo, updated concept map and roadmap.
 - Add a license (MIT) before making the repository public.
 - Host port `${PRINTLAB_PORT:-8080}` (Q-09), listed in `.env.example` and `docs/DEMO.md`.
