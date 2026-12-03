@@ -51,10 +51,24 @@
       'click .job-link': { event: 'select', preventDefault: true, stopPropagation: true },
       click: 'select',
     },
+    // A poll updates the models in place, and a CollectionView doesn't redraw a child for
+    // that, so each row listens to its own job.
+    modelEvents: {
+      change: 'render',
+    },
+    // Redrawing replaces the link; a keyboard user who was on it stays on it.
+    onBeforeRender() {
+      const link = this.el.querySelector('.job-link');
+      this.linkHadFocus = Boolean(link) && this.el.ownerDocument.activeElement === link;
+    },
     onRender() {
-      this.setSelected(this.getOption('selectedId') === this.model.id);
+      this.setSelected(this.isSelected === undefined
+        ? this.getOption('selectedId') === this.model.id
+        : this.isSelected);
+      if (this.linkHadFocus) this.el.querySelector('.job-link').focus();
     },
     setSelected(selected) {
+      this.isSelected = selected;
       this.el.classList.toggle('is-selected', selected);
       const link = this.el.querySelector('.job-link');
       if (selected) {
@@ -319,7 +333,8 @@
       const shown = this.getOption('documents').length;
       const total = this.getOption('documentsTotal');
       if (total === null || total === undefined || total <= shown) return null;
-      return 'Showing the first ' + shown + ' of ' + total + ' documents.';
+      return 'Showing the first ' + shown + ' of ' + total + ' documents.'
+        + ' The queue tabs count only these.';
     },
     onRender() {
       this.showChildView('properties', new PrintLab.JobPropertiesView({ model: this.model }));

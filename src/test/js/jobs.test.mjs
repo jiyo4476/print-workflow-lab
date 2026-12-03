@@ -29,6 +29,43 @@ describe('jobs', () => {
     assert.ok(view instanceof JobsListView);
   });
 
+  it('refreshRedrawsAJobThatChanged', () => {
+    const window = loadDashboard();
+    const jobs = new window.PrintLab.JobCollection([job('job-1', 'PROCESSING')]);
+    const view = renderList(window, jobs, 'job-1');
+
+    jobs.set([job('job-1', 'ERROR')]);
+
+    const row = view.el.querySelector('.job-row');
+    assert.equal(row.querySelector('.badge').textContent, 'ERROR', 'the new state shows');
+    assert.ok(row.querySelector('.badge-error'), 'and the job turns red');
+    assert.ok(row.classList.contains('is-selected'), 'it stays selected');
+  });
+
+  it('redrawnRowKeepsASelectionMadeAfterItWasBuilt', () => {
+    const window = loadDashboard();
+    const jobs = new window.PrintLab.JobCollection([job('job-1', 'PROCESSING')]);
+    const view = renderList(window, jobs);
+    view.setSelected('job-1');
+
+    jobs.set([job('job-1', 'COMPLETE')]);
+
+    assert.ok(view.el.querySelector('.job-row').classList.contains('is-selected'));
+  });
+
+  it('redrawnRowKeepsKeyboardFocus', () => {
+    const window = loadDashboard();
+    const jobs = new window.PrintLab.JobCollection([job('job-1', 'PROCESSING')]);
+    const view = renderList(window, jobs);
+    window.document.body.appendChild(view.el);
+    view.el.querySelector('.job-link').focus();
+
+    jobs.set([job('job-1', 'COMPLETE')]);
+
+    assert.equal(view.el.querySelector('.badge').textContent, 'COMPLETE');
+    assert.equal(window.document.activeElement, view.el.querySelector('.job-link'));
+  });
+
   it('emptyListShowsEmptyView', () => {
     const window = loadDashboard();
     const view = renderList(window, new window.PrintLab.JobCollection());

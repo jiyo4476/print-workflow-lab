@@ -63,8 +63,11 @@
     return { roots, truncated: Boolean(body.truncated), format: body.format || null };
   };
 
-  /** A tree with more nodes than this starts collapsed, so a large file opens quickly. */
-  PrintLab.AUTO_EXPAND_NODE_LIMIT = 500;
+  /**
+   * A tree with more nodes than this starts collapsed, so a large file opens quickly. An
+   * ordinary two-page statement is a little over 500 nodes, and should open expanded.
+   */
+  PrintLab.AUTO_EXPAND_NODE_LIMIT = 2000;
 
   /** Expand all is off above this many nodes: drawing that many at once freezes the page. */
   PrintLab.EXPAND_ALL_NODE_LIMIT = 5000;

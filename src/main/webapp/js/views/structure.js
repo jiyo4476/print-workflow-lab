@@ -48,8 +48,11 @@
       }
     },
     onNodeToggle() {
+      const hadFocus = this.el.contains(this.el.ownerDocument.activeElement);
       this.expanded = !this.isExpanded();
       this.render();
+      // Rendering replaced the button. This node's own toggle comes before any child's.
+      if (hadFocus) this.el.querySelector('.toggle').focus();
     },
     isExpanded() {
       return this.expanded === undefined ? this.getOption('defaultExpanded') !== false : this.expanded;

@@ -61,6 +61,21 @@ describe('structure', () => {
     assert.equal(view.el.querySelectorAll('.node').length, 4, 'expanding shows them again');
   });
 
+  it('togglingANodeKeepsFocusOnItsToggle', () => {
+    const window = loadDashboard();
+    const { roots } = window.PrintLab.buildStructure({ format: 'afp', fields: afpFields });
+    const view = new window.PrintLab.StructureView({ collection: roots });
+    view.render();
+    window.document.body.appendChild(view.el);
+    view.el.querySelector('.toggle').focus();
+
+    view.el.querySelector('.toggle').click();
+
+    const toggle = view.el.querySelector('.toggle');
+    assert.equal(toggle.getAttribute('aria-expanded'), 'false');
+    assert.equal(window.document.activeElement, toggle, 'focus is not dropped on the page');
+  });
+
   it('structureViewLoadsTheEndpointAndShowsTheTree', () => {
     const ajax = routedAjax({
       'api/health': { body: { status: 'UP' } },
@@ -79,17 +94,17 @@ describe('structure', () => {
     const window = loadDashboard();
     const { PrintLab } = window;
     const roots = new PrintLab.StructureNodes();
-    for (let i = 0; i < 300; i += 1) {
+    for (let i = 0; i < 1001; i += 1) {
       const parent = new PrintLab.StructureNode({ label: 'R' + i });
       parent.children.add(new PrintLab.StructureNode({ label: 'C' + i }));
       roots.add(parent);
     }
-    assert.equal(PrintLab.countStructureNodes(roots), 600, 'counts every level');
+    assert.equal(PrintLab.countStructureNodes(roots), 2002, 'counts every level');
 
     const page = new PrintLab.StructurePageView({ documentId: '7', roots, truncated: false });
     page.render();
 
-    assert.equal(page.el.querySelectorAll('.node').length, 300, 'only the roots show at first');
+    assert.equal(page.el.querySelectorAll('.node').length, 1001, 'only the roots show at first');
     assert.equal(page.el.querySelector('.toggle').getAttribute('aria-expanded'), 'false');
     assert.match(page.el.querySelector('.hint').textContent, /starts collapsed/);
   });
