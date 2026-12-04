@@ -3,6 +3,7 @@ package dev.yjimmy.printlab.steps;
 import dev.yjimmy.printlab.workflow.Job;
 import dev.yjimmy.printlab.workflow.Step;
 import java.io.IOException;
+import java.nio.charset.CharacterCodingException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -105,7 +106,13 @@ public final class SetJobPropsFromTextFileStep implements Step {
             log.info("{} has no job properties file '{}'", job.id(), name);
             return;
         }
-        Map<String, String> read = parse(Files.readAllLines(file, StandardCharsets.UTF_8), name);
+        List<String> lines;
+        try {
+            lines = Files.readAllLines(file, StandardCharsets.UTF_8);
+        } catch (CharacterCodingException e) {
+            throw new IllegalStateException(name + " isn't UTF-8 text; save it as UTF-8", e);
+        }
+        Map<String, String> read = parse(lines, name);
         for (String key : PROTECTED) {
             if (read.remove(key) != null) {
                 log.warn("{}: {} tries to set '{}', which the app sets itself; ignored",
