@@ -93,6 +93,47 @@ public class JdbcJobStoreTest {
     }
 
     @Test
+    public void valuesTooLongForTheirColumnsAreCutRatherThanFailingTheSave() throws Exception {
+        String longName = "n".repeat(300);
+        String longValue = "v".repeat(5000);
+        job.properties().put("note", longValue);
+        job.properties().put(longName + "a", "first");
+        job.properties().put(longName + "b", "second");
+        job.properties().put("nul", "a\0b");
+        job.documents().get(0).properties().put("note", longValue);
+        job.documents().get(0).properties().put("queue", longValue);
+
+        store.save(job);
+
+        Map<String, String> saved = store.findJob(job.id()).orElseThrow().summary().properties();
+        assertThat(saved.get("note")).hasSize(2000).endsWith("...");
+        assertThat(saved).containsEntry("nul", "ab").containsValue("first");
+        assertThat(store.findDocuments(job.id()).get(0).property("note")).hasSize(2000);
+    }
+
+    @Test
+    public void anErrorMessageTooLongForItsColumnStillSavesTheFailure() throws Exception {
+        store.save(job);
+        WorkflowEngine engine = new WorkflowEngine(TestWorkflows.of(
+                TestWorkflows.step("boom", "Boom")), boom("x".repeat(5000)),
+                folder.getRoot().toPath().resolve("error"), TickingClock.oneSecondTicks(), store);
+
+        engine.run(job);
+
+        var saved = store.findJob(job.id()).orElseThrow().summary();
+        assertThat(saved.state()).isEqualTo(JobState.ERROR);
+        assertThat(saved.errorMessage()).hasSize(4000).endsWith("...");
+    }
+
+    private static StepRegistry boom(String message) {
+        StepRegistry registry = new StepRegistry();
+        registry.register("Boom", params -> j -> {
+            throw new IllegalStateException(message);
+        });
+        return registry;
+    }
+
+    @Test
     public void selectedDocumentsComeWithTheirJobsDocuments() throws Exception {
         job.documents().add(new Document(2, null, Map.of("accountNumber", "222"), 2));
         store.save(job);
