@@ -734,7 +734,7 @@ The web app serves JSON under `/api/` (PRD-14, and the actions of PRD-15). Every
 | `POST /api/documents/reprint` with `{"documentIds": [...]}` | Makes a child job from those documents and queues it, answering 201 with `jobId` and `parentJobId`. An optional `Idempotency-Key` header makes a repeat safe: the same key and ids answer with the child already made, and the same key with other ids is 409. The child runs `workflows/reprint.yaml`: each page gets a REPRINT mark (PDF: drawn on the page; AFP: a `Reprint` TLE and a text object per page). All the documents must come from one job |
 | `POST /api/jobs/{id}/retry` | Queues a failed job to run again from the step that failed, answering 202. Earlier steps are not run again. The input is moved back from `error/` first. Refused (409) for a job that isn't failed, is already queued, or whose input is gone |
 
-A `POST` that a browser marks as coming from another site (`Sec-Fetch-Site`, or an `Origin` that isn't the request's host) is refused with 403.
+A `POST` that a browser marks as coming from another site (`Sec-Fetch-Site`, or an `Origin` that isn't the request's host) is refused with 403. A reverse proxy in front of the app must keep the original `Host` header, or the dashboard's own POSTs may be refused over plain HTTP.
 
 Document ids are the database's, as the job and document responses give them. A job with no
 document file in the output folder, a document id that's unknown, and a job id that's unknown

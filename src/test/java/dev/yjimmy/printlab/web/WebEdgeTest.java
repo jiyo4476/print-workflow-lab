@@ -93,6 +93,19 @@ public class WebEdgeTest extends ApiTestBase {
     }
 
     @Test
+    public void pdfNamesInAnErrorAreNotTakenForPaths() {
+        for (String message : List.of(
+                "object 5 0 R's /Filter and /DecodeParms must be direct objects",
+                "the stream at offset 9 isn't a cross-reference stream (/Type /XRef)",
+                "the PDF has no /DPartRoot; run SplitPdf or add /DParts",
+                "/W [1 2 1] and /Index don't agree")) {
+            assertThat(JobResponse.scrub(message)).isEqualTo(message);
+        }
+        assertThat(JobResponse.scrub("read /srv/lab/a.pdf: no /Root/Pages found"))
+                .startsWith("read <path>: no ");
+    }
+
+    @Test
     public void aReprintThatFailsLeavesNoWorkFolder() throws Exception {
         writtenJob("job-f", 1);
         long id = store.findStoredDocuments("job-f").get(0).id();

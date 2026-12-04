@@ -30,11 +30,14 @@ record JobResponse(
     /**
      * A Windows drive or UNC path, or a Unix absolute path with at least one more segment. Folder
      * names may hold spaces, so a match runs on to the last separator; it can take words with it,
-     * which is the safe way to be wrong.
+     * which is the safe way to be wrong. Error messages also name PDF keys ({@code /Filter and
+     * /DecodeParms}), so a Unix path's first folder can't hold a space and no folder can end in
+     * one. A Unix path whose top folder has a space in its name is therefore missed.
      */
     private static final Pattern SERVER_PATH = Pattern.compile(
             "(?:[A-Za-z]:|\\\\\\\\[^\\\\/\\s]+)[\\\\/](?:[^\\\\/:*?\"<>|\\r\\n]+[\\\\/])*[^\\s\\\\/:*?\"<>|]*"
-            + "|(?<![\\w.])/(?=[^\\s/])(?:[^/:*?\"<>|\\r\\n]+/)+[^\\s/:*?\"<>|]*");
+            + "|(?<![\\w.])/[^\\s/:*?\"<>|]+/(?:[^/:*?\"<>|\\r\\n]*[^\\s/:*?\"<>|]/)*"
+            + "[^\\s/:*?\"<>|]*");
 
     static JobResponse of(StoredJob job) {
         JobSummary s = job.summary();
