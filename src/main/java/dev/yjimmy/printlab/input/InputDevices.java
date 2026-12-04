@@ -188,11 +188,14 @@ public final class InputDevices implements AutoCloseable {
     private void watch(Running running) {
         InputDevice device = running.device();
         Thread.currentThread().setName("input-device-" + device.name());
-        HotFolderWatcher watcher = new HotFolderWatcher(device.folder(), device.glob(),
-                file -> receive(running, file), stableCheck, rescanInterval);
+        HotFolderWatcher watcher = null;
         String lastProblem = null;
         while (true) {
             try {
+                if (watcher == null) {
+                    watcher = new HotFolderWatcher(device.folder(), device.glob(),
+                            file -> receive(running, file), stableCheck, rescanInterval);
+                }
                 watcher.watch();
                 return; // watch() only ends by throwing
             } catch (InterruptedException e) {

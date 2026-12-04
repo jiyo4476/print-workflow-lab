@@ -124,6 +124,25 @@ public class JobIntakeTest {
     }
 
     @Test
+    public void unclaimGivesARenamedInputItsOwnNameBack() throws Exception {
+        Path hot = Files.createDirectories(tmp.getRoot().toPath().resolve("hot"));
+        Files.writeString(hot.resolve("job.json.jobprops"), "customer=ACME");
+        Path renamed = Files.writeString(hot.resolve("job.json"), "mine");
+        Path alreadyPrefixed = Files.writeString(hot.resolve("input-error.txt"), "also mine");
+        JobIntake intake = new JobIntake(tmp.getRoot().toPath().resolve("work"));
+        Job first = intake.claim(renamed);
+        Job second = intake.claim(alreadyPrefixed);
+
+        intake.unclaim(first, hot);
+        intake.unclaim(second, hot);
+
+        try (var back = Files.list(hot)) {
+            assertThat(back.map(p -> p.getFileName().toString()))
+                    .containsExactlyInAnyOrder("job.json", "job.json.jobprops", "input-error.txt");
+        }
+    }
+
+    @Test
     public void unclaimMovesNothingWhenAnotherFileHasTakenTheName() throws Exception {
         Path hot = Files.createDirectories(tmp.getRoot().toPath().resolve("hot"));
         Files.writeString(hot.resolve("run.pdf.jobprops"), "customer=ACME");
