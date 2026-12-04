@@ -74,7 +74,10 @@ run is the headline of the demo.
   local ID.
 - **FR-12** The mark's position is a step param in inches (default: top margin, right),
   converted to the page's own units from its `PGD`, so files at 240 or 1440 units per inch both
-  place it correctly.
+  place it correctly. The position must be finite, and a mark whose start point falls off a page
+  fails the job for PDF as for AFP, rather than drawing where nobody can see it. Only the start
+  point is checked, not the text's width. The default (right-aligned) position doesn't fit a page
+  narrower than 2.5 inches, so such a page fails the job too. A failed run keeps no marked copy.
 - **FR-13** The rewrite streams through the document once, field by field. Fields other than the
   inserted ones are copied byte for byte. Reprinting a document that already has the mark doesn't
   add a second one.
