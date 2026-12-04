@@ -165,16 +165,13 @@ public final class WorkflowEngine {
                 return;
             }
             log.info("{} -> step '{}'", job.id(), s.name());
-            if (s.when() != null && !s.when().test(job.properties())) {
-                log.info("{} skipped step '{}': its 'when' is false", job.id(), s.name());
-                job.addStepRecord(
-                        new StepRecord(s.name(), s.phase(), startedAt, clock.instant(),
-                                StepOutcome.SKIPPED));
-                saveJob(job);
-                continue;
-            }
+            boolean skipped;
             try {
-                s.step().execute(job);
+                // Inside the try: a regex condition on a very long property can overflow.
+                skipped = s.when() != null && !s.when().test(job.properties());
+                if (!skipped) {
+                    s.step().execute(job);
+                }
             } catch (Exception | StackOverflowError | LinkageError e) {
                 // StackOverflowError: PDFBox can recurse too deep on a deeply nested or malformed
                 // PDF. LinkageError: a missing or broken class. Both are about this one job, so
@@ -198,8 +195,11 @@ public final class WorkflowEngine {
                 }
                 return;
             }
-            job.addStepRecord(new StepRecord(
-                    s.name(), s.phase(), startedAt, clock.instant(), StepOutcome.COMPLETED));
+            if (skipped) {
+                log.info("{} skipped step '{}': its 'when' is false", job.id(), s.name());
+            }
+            job.addStepRecord(new StepRecord(s.name(), s.phase(), startedAt, clock.instant(),
+                    skipped ? StepOutcome.SKIPPED : StepOutcome.COMPLETED));
             saveJob(job);
         }
         // A finished job is in the complete phase, whether or not that phase has steps.
