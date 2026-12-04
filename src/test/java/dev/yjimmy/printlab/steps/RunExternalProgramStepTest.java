@@ -99,6 +99,60 @@ public class RunExternalProgramStepTest {
         }
     }
 
+    @Test
+    public void aShellOrBatchFileCannotBeGivenAPathPlaceholder() {
+        for (List<String> command : List.of(
+                List.of("notify.cmd", "${inputFile}"),
+                List.of("C:/scripts/Notify.BAT", "${inputFile}"),
+                List.of("pwsh", "-Command", "Write-Output ${inputFile}"),
+                List.of("pwsh", "-File", "notify.ps1", "${inputFile}"),
+                List.of("bash", "-c", "ls ${workDir}"),
+                List.of("cmd.exe", "/c", "type", "${inputFile}"))) {
+            IllegalArgumentException e = assertThrows(command.toString(),
+                    IllegalArgumentException.class,
+                    () -> new RunExternalProgramStep(params(command)));
+
+            assertThat(e.getMessage())
+                    .contains(command.toString().contains("${workDir}")
+                            ? "PRINTLAB_WORK_DIR" : "PRINTLAB_INPUT_FILE");
+        }
+    }
+
+    @Test
+    public void aShellCanBeGivenTheJobId() {
+        new RunExternalProgramStep(params(List.of("bash", "-c", "echo ${jobId}")));
+    }
+
+    @Test
+    public void jobVariablesAreAlsoInTheEnvironment() throws Exception {
+        run(params(FakeProgram.command("env", "PRINTLAB_INPUT_FILE")));
+
+        assertEquals("state", JobState.COMPLETE, job.state());
+        assertThat(log()).containsExactly("env=" + job.inputFile());
+    }
+
+    @Test
+    public void aProgramThatReadsStandardInputGetsItsEnd() throws Exception {
+        Map<String, Object> params = params(FakeProgram.command("read"));
+        params.put("timeoutSeconds", 20);
+
+        run(params);
+
+        assertEquals(job.errorMessage(), JobState.COMPLETE, job.state());
+        assertThat(log()).containsExactly("stdin closed");
+    }
+
+    @Test
+    public void theProgramHasExitedByTheTimeATimeoutFailsTheStep() {
+        Map<String, Object> params = params(FakeProgram.command("sleep", "60000"));
+        params.put("timeoutSeconds", 1);
+
+        run(params);
+
+        assertThat(ProcessHandle.current().children().filter(ProcessHandle::isAlive))
+                .as("programs still running").isEmpty();
+    }
+
     private static Map<String, Object> params(List<String> command) {
         Map<String, Object> params = new HashMap<>();
         params.put("command", command);
