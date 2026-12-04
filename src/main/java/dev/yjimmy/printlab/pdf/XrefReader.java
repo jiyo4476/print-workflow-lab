@@ -366,7 +366,11 @@ public final class XrefReader {
         PdfDictionary dictionary = stream.dictionary();
         byte[] rows;
         try {
-            rows = new StreamDecoder().decode(stream);
+            // No table exists yet to resolve through, and its entries must be direct.
+            rows = new StreamDecoder(ref -> {
+                throw new PdfFormatException(offset, name + "'s /Filter and /DecodeParms must be"
+                        + " direct objects, found " + ref);
+            }, StreamDecoder.DEFAULT_MAX_DECODED_BYTES).decode(stream);
         } catch (UnsupportedFilterException e) {
             throw new PdfFormatException(offset, name + " can't be decoded: " + e.getMessage());
         }

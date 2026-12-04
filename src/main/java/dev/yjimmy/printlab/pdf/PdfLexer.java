@@ -212,7 +212,7 @@ public final class PdfLexer {
                     + " characters is too long");
         }
         if (!NUMBER.matcher(text).matches()) {
-            throw new PdfFormatException(start, "malformed number '" + text + "'");
+            throw new PdfFormatException(start, "malformed number '" + printable(text) + "'");
         }
         String digits = text.startsWith("+") ? text.substring(1) : text;
         return value(start, new PdfNumber(new BigDecimal(digits), text.indexOf('.') >= 0));
@@ -277,7 +277,7 @@ public final class PdfLexer {
             int digit = hexValue(b);
             if (digit < 0) {
                 throw new PdfFormatException(pos - 1,
-                        "'" + (char) b + "' is not a hex digit, in the hex string at offset " + start);
+                        "'" + printable(String.valueOf((char) b)) + "' is not a hex digit, in the hex string at offset " + start);
             }
             if (high < 0) {
                 high = digit;
