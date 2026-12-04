@@ -189,6 +189,9 @@ both 2.0) with a UTF-8 `/Title` in its `/Info` dictionary.
 - An encrypted file is reported (`/Encrypt` in the trailer), not decrypted (PRD-11 detects it).
   One whose catalog is inside an object stream can't have its catalog or pages read; it still
   opens and is reported as encrypted.
+- A reference to a free or missing object is the same as no entry (7.3.10): a page inherits the
+  attribute, and missing `/Contents` is no content. An object that is itself a reference is
+  followed, and a loop fails.
 - Names print with `#xx` escapes and strings as `(...)` or `<hex>`, so file bytes can't put
   control characters on the terminal. Dictionary keys, font and filter names, and text quoted in
   error messages are escaped the same way.

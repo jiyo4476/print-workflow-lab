@@ -307,6 +307,10 @@ public final class XrefReader {
                 throw new PdfFormatException(countToken.offset(), "a subsection of " + count
                         + " entries is more than the " + MAX_OBJECTS + " objects a PDF may have");
             }
+            if (count > 0 && start > Integer.MAX_VALUE - (count - 1)) {
+                throw new PdfFormatException(countToken.offset(), "a subsection of " + count
+                        + " entries from object " + start + " runs past the largest object number");
+            }
             for (int i = 0; i < count; i++) {
                 Token position = lexer.next();
                 String entry = "object " + (start + i) + "'s entry";
@@ -405,7 +409,7 @@ public final class XrefReader {
                 long third = field(rows, at + widths[0] + widths[1], widths[2]);
                 at += rowLength;
                 int n = (int) number;
-                entries.put(n, switch ((int) Math.min(type, 3)) {
+                entries.put(n, switch (type == 1 || type == 2 ? (int) type : 0) {
                     case 1 -> new InFile(n, intField(second, offset, name, n), intField(third, offset, name, n));
                     case 2 -> new Compressed(n, intField(second, offset, name, n), intField(third, offset, name, n));
                     // Type 0 is free; any other type is a reference to the null object (Table 18).
@@ -519,7 +523,16 @@ public final class XrefReader {
 
     /** The object {@code ref} points to, or {@link PdfNull} if no section has such an object. */
     public PdfObject resolve(PdfReference ref) {
-        return indirectObject(ref).map(PdfIndirectObject::object).orElse(PdfNull.INSTANCE);
+        Set<PdfReference> seen = new HashSet<>();
+        PdfObject object = ref;
+        // An indirect object's value may itself be a reference.
+        while (object instanceof PdfReference next) {
+            if (!seen.add(next)) {
+                throw new PdfFormatException(offset(next), "references from object " + ref + " form a loop");
+            }
+            object = indirectObject(next).map(PdfIndirectObject::object).orElse(PdfNull.INSTANCE);
+        }
+        return object;
     }
 
     /** {@code object} itself, or what it points to if it's a reference. */
@@ -546,7 +559,7 @@ public final class XrefReader {
         int at = offset(ref);
         if (reading.contains(ref)) {
             throw new PdfFormatException(at, "object " + ref
-                    + " can't be read: its stream /Length refers back to the object itself");
+                    + " can't be read: its stream's /Length, /Filter or /DecodeParms refers back to the object itself");
         }
         if (reading.size() >= MAX_NESTED_READS) {
             throw new PdfFormatException(at, "object " + ref + " can't be read: objects"
@@ -644,16 +657,16 @@ public final class XrefReader {
         PdfObject object = resolve(ref);
         String name = "object stream " + ref;
         if (!(object instanceof PdfStream stream)
-                || !PdfName.of("ObjStm").equals(stream.dictionary().get("Type"))) {
+                || !PdfName.of("ObjStm").equals(resolve(stream.dictionary().get("Type")))) {
             throw new PdfFormatException(inFile.offset(), "object " + ref
                     + " holds compressed objects, but is not an object stream (/Type /ObjStm)");
         }
-        int count = nonNegativeInt(stream.dictionary().get("N"), inFile.offset(), name + " /N");
+        int count = nonNegativeInt(resolve(stream.dictionary().get("N")), inFile.offset(), name + " /N");
         if (count > MAX_OBJECTS) {
             throw new PdfFormatException(inFile.offset(), name + " has /N " + count + ", more than the "
                     + MAX_OBJECTS + " objects a PDF may have");
         }
-        int first = nonNegativeInt(stream.dictionary().get("First"), inFile.offset(), name + " /First");
+        int first = nonNegativeInt(resolve(stream.dictionary().get("First")), inFile.offset(), name + " /First");
         byte[] decoded;
         try {
             decoded = decoder.decode(stream);

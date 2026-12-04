@@ -223,11 +223,13 @@ public final class PdfDocumentReader {
             }
             Map<String, PdfObject> inherited = new HashMap<>(pending.inherited());
             for (String key : INHERITABLE) {
-                if (dictionary.get(key) != null) {
-                    inherited.put(key, xref.resolve(dictionary.get(key)));
+                // A reference to no object is the same as no entry (7.3.10).
+                PdfObject value = xref.resolve(dictionary.get(key));
+                if (value != null && value != PdfNull.INSTANCE) {
+                    inherited.put(key, value);
                 }
             }
-            PdfObject type = dictionary.get("Type");
+            PdfObject type = xref.resolve(dictionary.get("Type"));
             boolean isNode = PdfName.of("Pages").equals(type) || type == null && dictionary.get("Kids") != null;
             if (isNode) {
                 if (!(xref.resolve(dictionary.get("Kids")) instanceof PdfArray kids)) {
@@ -266,6 +268,9 @@ public final class PdfDocumentReader {
         }
         List<PdfIndirectObject> streams = new ArrayList<>();
         for (PdfObject part : parts) {
+            if (xref.resolve(part) == PdfNull.INSTANCE) {
+                continue;
+            }
             Optional<PdfIndirectObject> object = part instanceof PdfReference ref
                     ? xref.indirectObject(ref) : Optional.empty();
             if (object.isEmpty() || !(object.get().object() instanceof PdfStream)) {
