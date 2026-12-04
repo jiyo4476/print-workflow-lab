@@ -88,6 +88,17 @@ public class SetJobPropsFromTextFileStepTest {
     }
 
     @Test
+    public void aTicketThatIsNotUtf8SaysSoByName() throws Exception {
+        java.nio.file.Files.write(job.workDir().resolve("run.pdf.jobprops"),
+                new byte[] {'c', '=', (byte) 0xE9});
+
+        IllegalStateException e = assertThrows(IllegalStateException.class,
+                () -> new SetJobPropsFromTextFileStep(Map.of()).execute(job));
+
+        assertThat(e.getMessage()).contains("run.pdf.jobprops", "UTF-8");
+    }
+
+    @Test
     public void missingRequiredTicketFailsTheJob() {
         IllegalStateException e = assertThrows(IllegalStateException.class,
                 () -> new SetJobPropsFromTextFileStep(Map.of("required", true)).execute(job));
