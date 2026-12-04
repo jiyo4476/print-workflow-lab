@@ -30,8 +30,7 @@ final class StartupReconciler {
     private static final Logger log = LoggerFactory.getLogger(StartupReconciler.class);
 
     private static final int PAGE = 200;
-    private static final String MESSAGE = "the app stopped while this job was unfinished; retry it"
-            + " or resubmit the input";
+    private static final String MESSAGE = "the app stopped while this job was unfinished; ";
 
     private final JdbcJobStore jobs;
     private final Path workRoot;
@@ -85,11 +84,22 @@ final class StartupReconciler {
         if (step != null) {
             steps.add(new StepRecord(step, summary.phase(), now, now, StepOutcome.FAILED));
         }
+        String message = MESSAGE + next(summary);
         Job job = Job.restore(summary.id(), workDir.resolve(inputName), workDir,
                 summary.properties(), jobs.findDocuments(summary.id()), steps, JobState.ERROR,
-                summary.phase(), step, MESSAGE);
-        errorFolder.receive(job, step == null ? "(not started)" : step, MESSAGE, now);
+                summary.phase(), step, message);
+        errorFolder.receive(job, step == null ? "(not started)" : step, message, now);
         jobs.save(job);
         log.warn("{} was left unfinished; failed it", summary.id());
+    }
+
+    /** What can be done about the job: a retry needs the step and device it failed on. */
+    private static String next(JobSummary summary) {
+        if (summary.currentStep() != null
+                && summary.properties().containsKey(RetryService.DEVICE_PROPERTY)) {
+            return "retry it or resubmit the input";
+        }
+        return summary.properties().containsKey(ReprintService.PARENT_PROPERTY)
+                ? "reprint the documents again" : "resubmit the input";
     }
 }

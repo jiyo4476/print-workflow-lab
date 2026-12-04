@@ -11,6 +11,7 @@ import dev.yjimmy.printlab.workflow.JobSummary;
 import dev.yjimmy.printlab.workflow.Phase;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import org.junit.Rule;
@@ -47,14 +48,44 @@ public class StartupReconcilerTest {
         assertThat(jobs.findJob("done").orElseThrow().summary().state()).isEqualTo(JobState.COMPLETE);
     }
 
+    @Test
+    public void theMessageOnlySuggestsWhatCanBeDone() throws Exception {
+        JdbcJobStore jobs = new JdbcJobStore(TestDatabases.fresh(), TickingClock.oneSecondTicks());
+        Path work = folder.newFolder("work").toPath();
+        save(jobs, work, "dropped", JobState.PROCESSING, "split", true,
+                Map.of("inputDevice", "default"));
+        save(jobs, work, "unstarted", JobState.RECEIVED, null, true,
+                Map.of("inputDevice", "default"));
+        save(jobs, work, "reprint", JobState.PROCESSING, "write", true,
+                Map.of("parentJobId", "dropped"));
+
+        new StartupReconciler(jobs, work, folder.newFolder("error").toPath(),
+                TickingClock.oneSecondTicks()).run();
+
+        assertThat(message(jobs, "dropped")).endsWith("; retry it or resubmit the input");
+        assertThat(message(jobs, "unstarted")).endsWith("; resubmit the input");
+        assertThat(message(jobs, "reprint")).endsWith("; reprint the documents again");
+    }
+
+    private static String message(JdbcJobStore jobs, String id) throws Exception {
+        return jobs.findJob(id).orElseThrow().summary().errorMessage();
+    }
+
     private static void save(JdbcJobStore jobs, Path work, String id, JobState state, String step,
             boolean workFolder) throws Exception {
+        save(jobs, work, id, state, step, workFolder, Map.of());
+    }
+
+    private static void save(JdbcJobStore jobs, Path work, String id, JobState state, String step,
+            boolean workFolder, Map<String, String> more) throws Exception {
+        Map<String, String> properties = new HashMap<>(more);
+        properties.put("inputFileName", "in.pdf");
         Path workDir = work.resolve(id);
         if (workFolder) {
             Files.createDirectories(workDir);
             Files.writeString(workDir.resolve("in.pdf"), "x");
         }
-        jobs.save(Job.restore(id, workDir.resolve("in.pdf"), workDir, Map.of("inputFileName", "in.pdf"),
+        jobs.save(Job.restore(id, workDir.resolve("in.pdf"), workDir, properties,
                 List.of(), List.of(), state, Phase.PREPARE, step, null));
     }
 }
