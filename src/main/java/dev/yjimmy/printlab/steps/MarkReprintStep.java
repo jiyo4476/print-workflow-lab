@@ -40,6 +40,9 @@ import org.apache.pdfbox.pdmodel.font.Standard14Fonts;
  * corner.
  * {@code mark} picks how AFP pages are marked: {@code text} (default, PRD-15) or {@code overlay}
  * (PRD-21, a page overlay defined once in the document). It doesn't change PDF marks.
+ *
+ * <p>A {@code position} must be finite. A PDF mark whose start point falls off a page fails the
+ * job ("falls off the page"), as an AFP one does, rather than drawing where nobody can see it.
  */
 public final class MarkReprintStep implements Step {
 
@@ -95,12 +98,19 @@ public final class MarkReprintStep implements Step {
     }
 
     private static double inches(String item) {
+        double value;
         try {
-            return Double.parseDouble(item);
+            value = Double.parseDouble(item);
         } catch (NumberFormatException e) {
             throw new IllegalArgumentException(
                     "Step param 'position' must be numbers in inches, not '" + item + "'");
         }
+        // parseDouble accepts "NaN" and "Infinity", which no page position can be.
+        if (!Double.isFinite(value)) {
+            throw new IllegalArgumentException(
+                    "Step param 'position' must be finite numbers in inches, not '" + item + "'");
+        }
+        return value;
     }
 
     @Override
@@ -134,10 +144,15 @@ public final class MarkReprintStep implements Step {
         Path dir = job.workDir().resolve("reprint");
         Files.createDirectories(dir);
         Path out = Files.createTempFile(dir, String.format("%05d-", doc.sequence()), extension);
-        if (extension.equals(".pdf")) {
-            markPdf(doc, out);
-        } else {
-            markAfp(job, doc, out);
+        try {
+            if (extension.equals(".pdf")) {
+                markPdf(doc, out);
+            } else {
+                markAfp(job, doc, out);
+            }
+        } catch (IOException | RuntimeException e) {
+            Files.deleteIfExists(out); // a failed mark leaves no half-written copy
+            throw e;
         }
         Document result = new Document(doc.sequence(), out, doc.properties(), doc.inputSequence());
         result.properties().put(MARKED, "yes");
@@ -146,6 +161,20 @@ public final class MarkReprintStep implements Step {
 
     private void markPdf(Document doc, Path out) throws IOException {
         try (PDDocument pdf = Loader.loadPDF(doc.file().toFile())) {
+            // Check every page before drawing on any, so a bad position changes nothing.
+            int number = 0;
+            for (PDPage page : pdf.getPages()) {
+                number++;
+                double[] origin = originFromTopLeft(page.getCropBox());
+                PDRectangle box = page.getCropBox();
+                if (origin[0] < 0 || origin[0] >= box.getWidth()
+                        || origin[1] < 0 || origin[1] >= box.getHeight()) {
+                    throw new IllegalStateException("the reprint mark on page " + number
+                            + " of document " + doc.sequence() + " at ("
+                            + origin[0] / POINTS_PER_INCH + ", " + origin[1] / POINTS_PER_INCH
+                            + ") inches falls off the page");
+                }
+            }
             for (PDPage page : pdf.getPages()) {
                 stampPdf(pdf, page);
             }
@@ -153,14 +182,20 @@ public final class MarkReprintStep implements Step {
         }
     }
 
+    /** The mark's x and y in points from the top-left corner of the page's crop box. */
+    private double[] originFromTopLeft(PDRectangle box) {
+        double xInches = pdfPosition.x() != null ? pdfPosition.x()
+                : box.getWidth() / POINTS_PER_INCH - AfpReprintMark.RIGHT_MARGIN_INCHES;
+        return new double[] {xInches * POINTS_PER_INCH, pdfPosition.y() * POINTS_PER_INCH};
+    }
+
     /** Draws the mark on one PDF page, at the configured position from its top-left corner. */
     private void stampPdf(PDDocument pdf, PDPage page) throws IOException {
         PDRectangle box = page.getCropBox();
-        double xInches = pdfPosition.x() != null ? pdfPosition.x()
-                : box.getWidth() / POINTS_PER_INCH - AfpReprintMark.RIGHT_MARGIN_INCHES;
+        double[] origin = originFromTopLeft(box);
         // PDF's origin is bottom-left; the position is measured from the top-left.
-        double left = box.getLowerLeftX() + xInches * POINTS_PER_INCH;
-        double baseline = box.getUpperRightY() - pdfPosition.y() * POINTS_PER_INCH - size;
+        double left = box.getLowerLeftX() + origin[0];
+        double baseline = box.getUpperRightY() - origin[1] - size;
         try (PDPageContentStream content = new PDPageContentStream(pdf, page,
                 PDPageContentStream.AppendMode.APPEND, true, true)) {
             content.beginText();
