@@ -8,6 +8,8 @@ import dev.yjimmy.printlab.store.JdbcJobStore;
 import dev.yjimmy.printlab.testsupport.TestDatabases;
 import dev.yjimmy.printlab.workflow.Document;
 import dev.yjimmy.printlab.workflow.Job;
+import dev.yjimmy.printlab.workflow.Phase;
+import dev.yjimmy.printlab.workflow.JobState;
 import java.io.IOException;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
@@ -144,10 +146,12 @@ public class WorkflowContextListenerTest {
         Path written = home.resolve("output").resolve("parent1").resolve("statements");
         Files.createDirectories(written);
         Files.writeString(written.resolve("00001.pdf"), "statement");
-        Job parent = new Job("parent1", home.resolve("in.pdf"),
-                Files.createDirectories(home.resolve("work").resolve("parent1")));
-        parent.documents().add(new Document(1, written.resolve("00001.pdf"),
-                Map.of("format", "pdf", "queue", "statements"), 1));
+        Job parent = Job.restore("parent1", home.resolve("in.pdf"),
+                Files.createDirectories(home.resolve("work").resolve("parent1")),
+                Map.of("inputFileName", "in.pdf"),
+                List.of(new Document(1, written.resolve("00001.pdf"),
+                        Map.of("format", "pdf", "queue", "statements"), 1)),
+                List.of(), JobState.COMPLETE, Phase.COMPLETE, null, null);
         store.save(parent);
         long documentId = store.findStoredDocuments("parent1").get(0).id();
 
