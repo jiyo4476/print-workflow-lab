@@ -166,7 +166,7 @@ public final class TextPositionExtractor {
             }
             PdfObject entry = pdf.resolve(resource(resources, "Font", name));
             if (!(entry instanceof PdfDictionary dictionary)) {
-                throw new PdfFormatException(op.offset(), "font /" + name + " isn't in the /Font resources");
+                throw new PdfFormatException(op.offset(), "font " + new PdfName(name) + " isn't in the /Font resources");
             }
             return fonts.computeIfAbsent(dictionary, d -> SimpleFont.from(pdf, d));
         }
@@ -182,7 +182,7 @@ public final class TextPositionExtractor {
             }
             if (depth >= MAX_FORM_DEPTH) {
                 throw new UnsupportedContentException("form XObjects are nested more than " + MAX_FORM_DEPTH
-                        + " deep (does /" + name.name() + " draw itself?)");
+                        + " deep (does " + name + " draw itself?)");
             }
             PdfDictionary formResources = pdf.resolve(stream.dictionary().get("Resources")) instanceof PdfDictionary own
                     ? own : resources;
@@ -201,7 +201,7 @@ public final class TextPositionExtractor {
                 if (drawn > maxContentBytes) {
                     throw new UnsupportedContentException("page " + pageNumber + " draws more than "
                             + maxContentBytes + " bytes of content with its form XObjects"
-                            + " (/" + name.name() + " is drawn again and again?)");
+                            + " (" + name + " is drawn again and again?)");
                 }
                 draw(content, formResources, depth + 1);
             } finally {

@@ -81,7 +81,7 @@ public final class StreamDecoder {
             String filter = filters.get(i);
             if (!filter.equals("FlateDecode")) {
                 throw new UnsupportedFilterException(filter,
-                        "/" + filter + " is not supported; only /FlateDecode is decoded");
+                        new PdfName(filter) + " is not supported; only /FlateDecode is decoded");
             }
             PdfDictionary parameters = parameters(stream, i);
             int predictor = number(parameters, "Predictor", 1);

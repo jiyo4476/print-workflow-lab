@@ -50,6 +50,10 @@ public final class PdfDump {
             line(out, "Revisions " + xref.revisions() + ", showing " + xref.revision()
                     + "; dump-pdf --xref lists what each update changed");
         }
+        if (!pdf.isCatalogReadable()) {
+            line(out, "Catalog   " + pdf.trailer().get("Root") + "  can't be read: the file is encrypted");
+            return;
+        }
         line(out, "Catalog   " + pdf.trailer().get("Root") + "  " + pdf.catalog());
         List<PdfPage> pages = pdf.pages();
         line(out, "Pages     " + pages.size());
@@ -369,7 +373,7 @@ public final class PdfDump {
         if (operator.equals("Tf") && !operands.isEmpty() && operands.get(0) instanceof PdfName name
                 && resource(pdf, page, "Font", name) instanceof PdfDictionary font
                 && pdf.resolve(font.get("BaseFont")) instanceof PdfName base) {
-            return description + ": " + base.name();
+            return description + ": " + PdfLexer.printable(base.name());
         }
         if (operator.equals("Do") && !operands.isEmpty() && operands.get(0) instanceof PdfName name) {
             if (!(resource(pdf, page, "XObject", name) instanceof PdfStream xobject)) {
@@ -384,7 +388,7 @@ public final class PdfDump {
                 if (subtype.name().equals("Form")) {
                     return description + ": form, its content not shown here";
                 }
-                return description + ": " + subtype.name();
+                return description + ": " + PdfLexer.printable(subtype.name());
             }
         }
         if (op.isInlineImage()) {
@@ -435,10 +439,10 @@ public final class PdfDump {
         }
         List<String> names = new ArrayList<>();
         for (Map.Entry<String, PdfObject> font : fonts.entries().entrySet()) {
-            String name = "/" + font.getKey();
+            String name = new PdfName(font.getKey()).toString();
             if (pdf.resolve(font.getValue()) instanceof PdfDictionary dictionary
                     && pdf.resolve(dictionary.get("BaseFont")) instanceof PdfName base) {
-                name += " " + base.name();
+                name += " " + PdfLexer.printable(base.name());
             }
             names.add(name);
         }
@@ -459,7 +463,7 @@ public final class PdfDump {
                 return new Decoded(null, stream.length() + " bytes, can't decode: " + e.getMessage());
             }
             for (String filter : filters) {
-                summary.append('/').append(filter).append(", ");
+                summary.append(new PdfName(filter)).append(", ");
             }
             summary.append(stream.length()).append(" bytes");
             byte[] data = pdf.decode(stream);
@@ -491,7 +495,7 @@ public final class PdfDump {
             return;
         }
         line(out, "<<");
-        dictionary.entries().forEach((key, value) -> line(out, "  /" + key + " " + value));
+        dictionary.entries().forEach((key, value) -> line(out, "  " + new PdfName(key) + " " + value));
         line(out, ">>");
     }
 

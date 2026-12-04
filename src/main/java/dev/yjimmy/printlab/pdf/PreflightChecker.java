@@ -217,6 +217,7 @@ public final class PreflightChecker {
         }
         String baseFont = font.get("BaseFont") instanceof PdfName name
                 ? stripSubsetPrefix(name.name()) : "unnamed";
+        String shownFont = PdfLexer.readable(baseFont);
         boolean embedded = pdf.resolve(holder.get("FontDescriptor")) instanceof PdfDictionary descriptor
                 && (descriptor.get("FontFile") != null || descriptor.get("FontFile2") != null
                         || descriptor.get("FontFile3") != null);
@@ -224,7 +225,7 @@ public final class PreflightChecker {
             return;
         }
         if (reportedFonts.add(baseFont)) {
-            issues.add(where + "font " + baseFont + " not embedded");
+            issues.add(where + "font " + shownFont + " not embedded");
         }
     }
 
