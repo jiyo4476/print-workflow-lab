@@ -4,6 +4,7 @@ import dev.yjimmy.printlab.steps.SetJobPropsFromTextFileStep;
 import dev.yjimmy.printlab.workflow.Job;
 import java.io.IOException;
 import java.nio.file.DirectoryStream;
+import java.nio.file.FileAlreadyExistsException;
 import java.nio.file.Files;
 import java.nio.file.NoSuchFileException;
 import java.nio.file.Path;
@@ -91,16 +92,22 @@ public final class JobIntake {
      * it has one, back into {@code folder}, then removes the empty work folder. A watcher on that
      * folder picks the input up again.
      *
-     * @throws IOException if the input can't be moved back; it stays in the job's work folder
+     * @throws IOException if the input can't be moved back; it stays in the job's work folder,
+     *     and so does its ticket if another file has taken the input's name
      */
     public void unclaim(Job job, Path folder) throws IOException {
         Path input = job.inputFile();
         Path ticket = input.resolveSibling(input.getFileName() + SetJobPropsFromTextFileStep.EXTENSION);
+        // Checked before the ticket moves: a newer file of the same name must not get it.
+        Path target = folder.resolve(input.getFileName());
+        if (Files.exists(target)) {
+            throw new FileAlreadyExistsException(target.toString());
+        }
         // The ticket first: the watcher may pick the input up the moment it's back.
         if (Files.isRegularFile(ticket)) {
             Files.move(ticket, folder.resolve(ticket.getFileName()));
         }
-        Files.move(input, folder.resolve(input.getFileName()));
+        Files.move(input, target);
         try {
             Files.deleteIfExists(job.workDir());
         } catch (IOException e) {

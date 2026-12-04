@@ -42,6 +42,63 @@ public final class InputDevices implements AutoCloseable {
 
     private record Running(InputDevice device, WorkflowEngine engine) {}
 
+    /**
+     * A job waiting its turn on the job thread. {@link #close} reads these back from the
+     * executor, so a job that never ran isn't lost.
+     *
+     * @param resumeFrom the step a retry starts at, or null to run from the start
+     * @param folder the hot folder the input was claimed from, or null if there's none
+     */
+    private final class Queued implements Runnable {
+        private final WorkflowEngine engine;
+        private final Job job;
+        private final String resumeFrom;
+        private final Path folder;
+        private final Runnable done;
+
+        Queued(WorkflowEngine engine, Job job, String resumeFrom, Path folder, Runnable done) {
+            this.engine = engine;
+            this.job = job;
+            this.resumeFrom = resumeFrom;
+            this.folder = folder;
+            this.done = done;
+        }
+
+        @Override
+        public void run() {
+            try {
+                process(engine, job, resumeFrom);
+            } finally {
+                done.run();
+            }
+        }
+
+        /** Called instead of {@link #run} when the app stops first. */
+        void drop() {
+            if (folder != null) {
+                try {
+                    intake.unclaim(job, folder);
+                    log.info("{}: stopping, so {} went back to {}", job.id(),
+                            job.inputFile().getFileName(), folder);
+                    return;
+                } catch (IOException e) {
+                    log.error("{}: stopping, and {} could not be put back: {}", job.id(),
+                            job.inputFile().getFileName(), e.toString());
+                }
+            }
+            // Only what can actually be done: a retry needs a step, so only a queued retry has
+            // one; a job with no hot folder and no step was submitted by a reprint.
+            String next = resumeFrom != null ? "retry the job or resubmit the input"
+                    : folder != null ? "resubmit the input" : "reprint the documents again";
+            try {
+                engine.abandon(job, resumeFrom, "the app stopped before the job ran; " + next);
+                onJobDone.accept(job);
+            } finally {
+                done.run();
+            }
+        }
+    }
+
     private final List<Running> devices = new ArrayList<>();
     private final JobIntake intake;
     private final Consumer<Job> onJobDone;
@@ -176,7 +233,7 @@ public final class InputDevices implements AutoCloseable {
                 device.name());
         try {
             // execute, not submit: submit would park anything thrown in a Future nobody reads.
-            jobs.execute(() -> process(running.engine(), job, null));
+            jobs.execute(new Queued(running.engine(), job, null, file.getParent(), () -> { }));
         } catch (RejectedExecutionException stopping) {
             try {
                 intake.unclaim(job, file.getParent());
@@ -240,13 +297,7 @@ public final class InputDevices implements AutoCloseable {
     private void queue(WorkflowEngine engine, Job job, String resumeFrom, Runnable done,
             String what) {
         try {
-            jobs.execute(() -> {
-                try {
-                    process(engine, job, resumeFrom);
-                } finally {
-                    done.run();
-                }
-            });
+            jobs.execute(new Queued(engine, job, resumeFrom, null, done));
         } catch (RejectedExecutionException stopping) {
             throw new IllegalStateException("the app is stopping and can't start " + what,
                     stopping);
@@ -289,10 +340,10 @@ public final class InputDevices implements AutoCloseable {
 
     /**
      * Stops watching (a file claimed after this goes back to its folder), then waits for the
-     * claimed jobs to finish (they've left the hot folder, so dropping them would strand them in
-     * {@code work/}). Both waits share {@code timeout}. Jobs still running after that are
-     * interrupted, which fails them into the error folder to be resubmitted; they get up to
-     * {@link #INTERRUPT_GRACE} more to do that.
+     * claimed jobs to finish. Both waits share {@code timeout}. A job still running after that is
+     * interrupted, which fails it into the error folder to be resubmitted; it gets up to
+     * {@link #INTERRUPT_GRACE} more to do that. Jobs still queued then never run: a file from a
+     * hot folder goes back to it, and a retry or reprint fails into the error folder.
      */
     public synchronized void close(Duration timeout) throws InterruptedException {
         long deadline = System.nanoTime() + timeout.toNanos();
@@ -306,8 +357,24 @@ public final class InputDevices implements AutoCloseable {
         }
         jobs.shutdown();
         if (!jobs.awaitTermination(remaining(deadline), TimeUnit.NANOSECONDS)) {
-            jobs.shutdownNow();
-            jobs.awaitTermination(INTERRUPT_GRACE.toMillis(), TimeUnit.MILLISECONDS);
+            List<Runnable> queued = jobs.shutdownNow();
+            try {
+                jobs.awaitTermination(INTERRUPT_GRACE.toMillis(), TimeUnit.MILLISECONDS);
+            } finally {
+                queued.forEach(InputDevices::drop);
+            }
+        }
+    }
+
+    /** Drops one queued job; a problem with it must not stop the others being dropped. */
+    private static void drop(Runnable task) {
+        if (task instanceof Queued queued) {
+            try {
+                queued.drop();
+            } catch (RuntimeException e) {
+                log.error("{} could not be dropped cleanly; its files are in {}", queued.job,
+                        queued.job.workDir().toAbsolutePath(), e);
+            }
         }
     }
 
