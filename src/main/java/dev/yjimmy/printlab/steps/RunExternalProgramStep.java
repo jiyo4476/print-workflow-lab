@@ -3,9 +3,17 @@ package dev.yjimmy.printlab.steps;
 import dev.yjimmy.printlab.workflow.Job;
 import dev.yjimmy.printlab.workflow.Step;
 import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
+import java.util.Set;
+import java.util.concurrent.ExecutionException;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.TimeoutException;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -14,6 +22,14 @@ import org.slf4j.LoggerFactory;
  *
  * <p>Arguments may use {@code ${jobId}}, {@code ${workDir}} and {@code ${inputFile}}. The command
  * runs in the job's work directory; its output is written to {@code external-<step>.log} there.
+ * The same values are in the environment as {@code PRINTLAB_JOB_ID}, {@code PRINTLAB_WORK_DIR}
+ * and {@code PRINTLAB_INPUT_FILE}. Standard input is empty.
+ *
+ * <p>The input's name is chosen by whoever submits the job, and a shell or batch file reads its
+ * arguments as commands. So when the program is one ({@code .bat}, {@code .cmd}, {@code cmd},
+ * {@code sh}, {@code bash}, PowerShell, ...), the job fails if a substituted value holds anything
+ * but letters, digits, spaces and {@code _ . - ( ) \ / : ~ + @ #}. A script that needs any name
+ * should read the environment variable instead, quoting it.
  */
 public final class RunExternalProgramStep implements Step {
 
@@ -30,19 +46,26 @@ public final class RunExternalProgramStep implements Step {
 
     @Override
     public void execute(Job job) throws Exception {
-        List<String> resolved = command.stream()
-                .map(arg -> arg
-                        .replace("${jobId}", job.id())
-                        .replace("${workDir}", job.workDir().toString())
-                        .replace("${inputFile}", job.inputFile().toString()))
-                .toList();
+        Map<String, String> variables = new LinkedHashMap<>();
+        variables.put("jobId", job.id());
+        variables.put("workDir", job.workDir().toString());
+        variables.put("inputFile", job.inputFile().toString());
+        if (isShell(command.get(0))) {
+            refuseUnsafe(variables);
+        }
+        List<String> resolved = command.stream().map(arg -> substitute(arg, variables)).toList();
 
         Path logFile = job.workDir().resolve("external-" + job.currentStep() + ".log");
-        Process process = new ProcessBuilder(resolved)
+        ProcessBuilder builder = new ProcessBuilder(resolved)
                 .directory(job.workDir().toFile())
                 .redirectErrorStream(true)
-                .redirectOutput(logFile.toFile())
-                .start();
+                .redirectOutput(logFile.toFile());
+        builder.environment().put("PRINTLAB_JOB_ID", job.id());
+        builder.environment().put("PRINTLAB_WORK_DIR", job.workDir().toString());
+        builder.environment().put("PRINTLAB_INPUT_FILE", job.inputFile().toString());
+        Process process = builder.start();
+        // Nothing is ever written to it: a program that reads sees the end, not a hang.
+        process.getOutputStream().close();
 
         boolean finished;
         try {
@@ -64,12 +87,76 @@ public final class RunExternalProgramStep implements Step {
         }
     }
 
+    /** Programs that parse their arguments as commands. */
+    private static final Set<String> SHELLS = Set.of(
+            "cmd", "sh", "bash", "zsh", "dash", "ksh", "powershell", "pwsh", "wsl");
+
+    private static final Pattern SAFE_FOR_A_SHELL =
+            Pattern.compile("[\\p{L}\\p{M}\\p{N} _.\\-()\\\\/:~+@#]*");
+
+    private static boolean isShell(String program) {
+        String name = program.substring(
+                Math.max(program.lastIndexOf('/'), program.lastIndexOf('\\')) + 1)
+                .toLowerCase(Locale.ROOT).strip();
+        if (name.endsWith(".bat") || name.endsWith(".cmd")) {
+            return true;
+        }
+        return SHELLS.contains(name.endsWith(".exe") ? name.substring(0, name.length() - 4) : name);
+    }
+
+    /** Fails if a value the command uses could be read by a shell as more than a name. */
+    private void refuseUnsafe(Map<String, String> variables) {
+        variables.forEach((name, value) -> {
+            String placeholder = "${" + name + "}";
+            if (command.stream().anyMatch(arg -> arg.contains(placeholder))
+                    && !SAFE_FOR_A_SHELL.matcher(value).matches()) {
+                throw new IllegalStateException("not running '" + command.get(0) + "': "
+                        + placeholder + " holds characters a shell would read as commands; have"
+                        + " the script read PRINTLAB_INPUT_FILE or PRINTLAB_WORK_DIR instead");
+            }
+        });
+    }
+
+    /** One pass, so text put in by one value is never expanded as another placeholder. */
+    private static String substitute(String arg, Map<String, String> variables) {
+        return PLACEHOLDER.matcher(arg).replaceAll(
+                m -> Matcher.quoteReplacement(variables.get(m.group(1))));
+    }
+
+    private static final Pattern PLACEHOLDER =
+            Pattern.compile("\\$\\{(jobId|workDir|inputFile)}");
+
+    /** How long to wait for a killed program to be gone. */
+    private static final long KILL_WAIT_SECONDS = 10;
+
     /**
      * Kills the program and anything it started (a shell's child, say): killing only the
-     * process itself would leave its children running.
+     * process itself would leave its children running. Then waits for them to exit: killing is
+     * asynchronous, and on Windows a dying process still holds its files, so the input couldn't
+     * be moved to the error folder.
      */
     private static void stop(Process process) {
-        process.descendants().forEach(ProcessHandle::destroyForcibly);
-        process.destroyForcibly();
+        List<ProcessHandle> all = new ArrayList<>(process.descendants().toList());
+        all.add(process.toHandle());
+        all.forEach(ProcessHandle::destroyForcibly);
+        long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(KILL_WAIT_SECONDS);
+        boolean interrupted = false;
+        for (ProcessHandle handle : all) {
+            while (handle.isAlive()) {
+                try {
+                    handle.onExit().get(Math.max(1, deadline - System.nanoTime()),
+                            TimeUnit.NANOSECONDS);
+                } catch (InterruptedException e) {
+                    interrupted = true;
+                } catch (ExecutionException | TimeoutException e) {
+                    log.warn("Process {} did not exit after being killed: {}", handle.pid(),
+                            e.toString());
+                    break;
+                }
+            }
+        }
+        if (interrupted) {
+            Thread.currentThread().interrupt();
+        }
     }
 }

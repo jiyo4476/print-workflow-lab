@@ -99,6 +99,54 @@ public class RunExternalProgramStepTest {
         }
     }
 
+    @Test
+    public void aShellOrBatchFileIsNotGivenAFileNameThatWouldRunAsACommand() throws Exception {
+        for (List<String> command : List.of(
+                List.of("notify.cmd", "${inputFile}"),
+                List.of("C:/scripts/Notify.BAT", "${inputFile}"),
+                List.of("bash", "-c", "echo ${inputFile}"),
+                List.of("cmd.exe", "/c", "type", "${inputFile}"))) {
+            Path input = Files.writeString(tmp.resolve("a&hostname&.pdf"), "pdf");
+            job = TestJobs.newJob(tmp, input);
+
+            run(params(command));
+
+            assertEquals(command.toString(), JobState.ERROR, job.state());
+            assertThat(job.errorMessage()).contains("${inputFile}")
+                    .contains("PRINTLAB_INPUT_FILE");
+        }
+    }
+
+    @Test
+    public void jobVariablesAreAlsoInTheEnvironment() throws Exception {
+        run(params(FakeProgram.command("env", "PRINTLAB_INPUT_FILE")));
+
+        assertEquals("state", JobState.COMPLETE, job.state());
+        assertThat(log()).containsExactly("env=" + job.inputFile());
+    }
+
+    @Test
+    public void aProgramThatReadsStandardInputGetsItsEnd() throws Exception {
+        Map<String, Object> params = params(FakeProgram.command("read"));
+        params.put("timeoutSeconds", 20);
+
+        run(params);
+
+        assertEquals(job.errorMessage(), JobState.COMPLETE, job.state());
+        assertThat(log()).containsExactly("stdin closed");
+    }
+
+    @Test
+    public void theProgramHasExitedByTheTimeATimeoutFailsTheStep() {
+        Map<String, Object> params = params(FakeProgram.command("sleep", "60000"));
+        params.put("timeoutSeconds", 1);
+
+        run(params);
+
+        assertThat(ProcessHandle.current().children().filter(ProcessHandle::isAlive))
+                .as("programs still running").isEmpty();
+    }
+
     private static Map<String, Object> params(List<String> command) {
         Map<String, Object> params = new HashMap<>();
         params.put("command", command);
