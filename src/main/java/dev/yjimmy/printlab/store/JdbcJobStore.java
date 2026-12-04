@@ -82,7 +82,11 @@ public final class JdbcJobStore implements JobStore {
                 if (finished) {
                     savedDocuments.remove(job.id());
                 } else {
-                    savedDocuments.put(job.id(), List.copyOf(job.documents()));
+                    // Copies: a step may change a document's properties in place, which must
+                    // still compare unequal at the next save.
+                    savedDocuments.put(job.id(), job.documents().stream()
+                            .map(d -> new Document(d.sequence(), d.file(), d.properties(), d.inputSequence()))
+                            .toList());
                 }
             } catch (SQLException | RuntimeException e) {
                 rollback(c, e);

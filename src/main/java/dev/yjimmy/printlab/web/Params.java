@@ -1,6 +1,7 @@
 package dev.yjimmy.printlab.web;
 
 import jakarta.servlet.http.HttpServletRequest;
+import java.math.BigInteger;
 
 /** Reads query parameters, refusing what isn't a whole number in range with a 400. */
 final class Params {
@@ -22,15 +23,15 @@ final class Params {
         if (raw == null) {
             return defaultValue;
         }
-        int value;
+        BigInteger value;
         try {
-            value = Integer.parseInt(raw.strip());
+            value = new BigInteger(raw.strip());
         } catch (NumberFormatException e) {
             throw ApiException.badRequest(name + " must be a whole number, not '" + raw + "'");
         }
-        if (value < min) {
+        if (value.compareTo(BigInteger.valueOf(min)) < 0) {
             throw ApiException.badRequest(name + " must be at least " + min + ", not " + value);
         }
-        return Math.min(value, max);
+        return value.min(BigInteger.valueOf(max)).intValue();
     }
 }
