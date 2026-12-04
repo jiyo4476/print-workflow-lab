@@ -113,9 +113,10 @@ public class DocumentRepositoryTest {
         JdbcJobStore store = new JdbcJobStore(db, TickingClock.oneSecondTicks());
         Path tmp = folder.getRoot().toPath();
         Job job = TestJobs.newJob(tmp, Files.writeString(tmp.resolve("in.pdf"), "x"));
-        // The job row and its properties are written first. The document's property value is
-        // longer than its column allows, so the save fails part way through the documents.
-        job.documents().add(new Document(1, null, Map.of("accountNumber", "x".repeat(2001)), 1));
+        // The job row and its properties are written first. The document's file path is longer
+        // than its column allows (a path is never cut), so the save fails part way through.
+        job.documents().add(new Document(1, Path.of("x".repeat(1100)),
+                Map.of("accountNumber", "1"), 1));
 
         assertThatThrownBy(() -> store.save(job)).isInstanceOf(IOException.class);
 
