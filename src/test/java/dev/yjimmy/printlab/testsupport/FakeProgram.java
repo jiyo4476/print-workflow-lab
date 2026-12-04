@@ -1,5 +1,6 @@
 package dev.yjimmy.printlab.testsupport;
 
+import java.io.IOException;
 import java.net.URISyntaxException;
 import java.nio.file.Path;
 import java.util.ArrayList;
@@ -12,6 +13,8 @@ import java.util.List;
  *   echo ARGS...   prints the working directory, then each argument on its own line; exits 0
  *   exit N         prints "exiting N" and exits with code N
  *   sleep MILLIS   sleeps, then exits 0
+ *   env NAME       prints the environment variable
+ *   read           reads stdin to its end
  * </pre>
  */
 public final class FakeProgram {
@@ -19,7 +22,7 @@ public final class FakeProgram {
     private FakeProgram() {
     }
 
-    public static void main(String[] args) throws InterruptedException {
+    public static void main(String[] args) throws InterruptedException, IOException {
         switch (args[0]) {
             case "echo" -> {
                 System.out.println("cwd=" + Path.of("").toAbsolutePath());
@@ -32,6 +35,13 @@ public final class FakeProgram {
                 System.exit(Integer.parseInt(args[1]));
             }
             case "sleep" -> Thread.sleep(Long.parseLong(args[1]));
+            case "env" -> System.out.println("env=" + System.getenv(args[1]));
+            case "read" -> {
+                while (System.in.read() >= 0) {
+                    // to the end of stdin
+                }
+                System.out.println("stdin closed");
+            }
             default -> throw new IllegalArgumentException("Unknown mode " + args[0]);
         }
     }

@@ -82,7 +82,8 @@ phases:
   insert: []
 
   complete: []
-    # Example external step (runs in the job's work directory):
+    # Example external step (runs in the job's work directory). A shell or batch file may only be
+    # given ${jobId}; it reads the input's path from the PRINTLAB_INPUT_FILE variable, quoted.
     # - name: notify
     #   type: RunExternalProgram
     #   params:
