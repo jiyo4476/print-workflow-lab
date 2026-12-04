@@ -52,6 +52,15 @@ public class JdbcJobStoreTest {
     }
 
     @Test
+    public void documentsChangedInPlaceAreSavedWhileTheJobRuns() throws Exception {
+        store.save(job);
+        job.documents().get(0).properties().put("queue", "exceptions");
+        store.save(job);
+
+        assertThat(store.findDocuments(job.id()).get(0).properties()).containsEntry("queue", "exceptions");
+    }
+
+    @Test
     public void reprintKeyIsStoredWithItsJobAndGoesWhenTheJobDoes() throws Exception {
         store.saveReprint(job, "key-1", "hash-1");
 

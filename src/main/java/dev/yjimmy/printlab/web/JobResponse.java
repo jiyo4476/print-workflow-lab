@@ -6,6 +6,7 @@ import dev.yjimmy.printlab.workflow.JobSummary;
 import dev.yjimmy.printlab.workflow.Phase;
 import dev.yjimmy.printlab.workflow.StepRecord;
 import java.time.Instant;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.regex.Pattern;
@@ -26,14 +27,22 @@ record JobResponse(
         List<StepRecord> steps,
         Instant createdAt) {
 
-    /** A Windows drive path, or a Unix absolute path with at least one more segment. */
+    /**
+     * A Windows drive or UNC path, or a Unix absolute path with at least one more segment. Folder
+     * names may hold spaces, so a match runs on to the last separator; it can take words with it,
+     * which is the safe way to be wrong.
+     */
     private static final Pattern SERVER_PATH = Pattern.compile(
-            "[A-Za-z]:[\\\\/][^\\s:*?\"<>|]*|(?<![\\w.])/[^\\s/:]+/[^\\s:*?\"<>|]*");
+            "(?:[A-Za-z]:|\\\\\\\\[^\\\\/\\s]+)[\\\\/](?:[^\\\\/:*?\"<>|\\r\\n]+[\\\\/])*[^\\s\\\\/:*?\"<>|]*"
+            + "|(?<![\\w.])/(?=[^\\s/])(?:[^/:*?\"<>|\\r\\n]+/)+[^\\s/:*?\"<>|]*");
 
     static JobResponse of(StoredJob job) {
         JobSummary s = job.summary();
+        // WriteOutput records the folder it wrote to, an absolute path on the server.
+        Map<String, String> properties = new LinkedHashMap<>(s.properties());
+        properties.remove("outputDir");
         return new JobResponse(s.id(), s.state(), s.phase(), s.currentStep(),
-                scrub(s.errorMessage()), s.properties(), s.documentCount(), s.steps(),
+                scrub(s.errorMessage()), properties, s.documentCount(), s.steps(),
                 job.createdAt());
     }
 
