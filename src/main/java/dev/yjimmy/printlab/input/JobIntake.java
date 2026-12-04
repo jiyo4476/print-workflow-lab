@@ -10,6 +10,8 @@ import java.nio.file.FileAlreadyExistsException;
 import java.nio.file.Files;
 import java.nio.file.NoSuchFileException;
 import java.nio.file.Path;
+import java.util.Map;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.Supplier;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -32,6 +34,8 @@ public final class JobIntake {
 
     private final Path workRoot;
     private final Supplier<String> ids;
+    /** The name each renamed input had in its folder, by job id, so unclaim can restore it. */
+    private final Map<String, String> originalNames = new ConcurrentHashMap<>();
 
     public JobIntake(Path workRoot) {
         this(workRoot, Job::newId);
@@ -71,6 +75,7 @@ public final class JobIntake {
         String name = file.getFileName().toString();
         if (name.equalsIgnoreCase(JobSummaryWriter.FILE_NAME)
                 || name.equalsIgnoreCase(ErrorFolder.ERROR_FILE_NAME)) {
+            originalNames.put(id, name);
             name = "input-" + name;
         }
         Path ticket = null;
@@ -109,15 +114,17 @@ public final class JobIntake {
         Path input = job.inputFile();
         Path ticket = input.resolveSibling(input.getFileName() + SetJobPropsFromTextFileStep.EXTENSION);
         // Checked before the ticket moves: a newer file of the same name must not get it.
-        Path target = folder.resolve(input.getFileName());
+        Path target = folder.resolve(
+                originalNames.getOrDefault(job.id(), input.getFileName().toString()));
         if (Files.exists(target)) {
             throw new FileAlreadyExistsException(target.toString());
         }
         // The ticket first: the watcher may pick the input up the moment it's back.
         if (Files.isRegularFile(ticket)) {
-            Files.move(ticket, folder.resolve(ticket.getFileName()));
+            Files.move(ticket, SetJobPropsFromTextFileStep.ticketFor(target));
         }
         Files.move(input, target);
+        originalNames.remove(job.id());
         try {
             Files.deleteIfExists(job.workDir());
         } catch (IOException e) {
