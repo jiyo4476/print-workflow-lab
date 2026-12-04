@@ -86,9 +86,12 @@ public final class InputDevices implements AutoCloseable {
                             job.inputFile().getFileName(), e.toString());
                 }
             }
+            // Only what can actually be done: a retry needs a step, so only a queued retry has
+            // one; a job with no hot folder and no step was submitted by a reprint.
+            String next = resumeFrom != null ? "retry the job or resubmit the input"
+                    : folder != null ? "resubmit the input" : "reprint the documents again";
             try {
-                engine.abandon(job, resumeFrom, "the app stopped before the job ran;"
-                        + " resubmit the input or retry the job");
+                engine.abandon(job, resumeFrom, "the app stopped before the job ran; " + next);
                 onJobDone.accept(job);
             } finally {
                 done.run();

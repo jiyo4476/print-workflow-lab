@@ -248,7 +248,9 @@ public class InputDevicesTest {
         devices.close(Duration.ofMillis(50));
 
         assertEquals("state", JobState.ERROR, queued.state());
-        assertThat(queued.errorMessage()).contains("stopped before");
+        // A submitted job has no step or device recorded, so a retry of it would be refused.
+        assertThat(queued.errorMessage()).contains("stopped before")
+                .contains("reprint the documents again").doesNotContain("retry");
         assertThat(root.resolve("error").resolve(queued.id()).resolve("error.txt")).exists();
         assertEquals("done ran", 0, finished.getCount());
     }
