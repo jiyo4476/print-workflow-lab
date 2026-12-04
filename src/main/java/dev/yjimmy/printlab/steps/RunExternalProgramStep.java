@@ -27,9 +27,13 @@ import org.slf4j.LoggerFactory;
  *
  * <p>The input's name is chosen by whoever submits the job, and a shell or batch file reads its
  * arguments as commands. So when the program is one ({@code .bat}, {@code .cmd}, {@code cmd},
- * {@code sh}, {@code bash}, PowerShell, ...), the job fails if a substituted value holds anything
- * but letters, digits, spaces and {@code _ . - ( ) \ / : ~ + @ #}. A script that needs any name
- * should read the environment variable instead, quoting it.
+ * {@code sh}, {@code bash}, PowerShell, ...), only {@code ${jobId}} may be used: a command with
+ * {@code ${inputFile}} or {@code ${workDir}} is rejected when the workflow loads. A script reads
+ * the environment variable instead, quoted as its shell needs: {@code $env:PRINTLAB_INPUT_FILE}
+ * in PowerShell, {@code "$PRINTLAB_INPUT_FILE"} in sh and bash, and
+ * {@code "%PRINTLAB_INPUT_FILE%"} in cmd and batch files, where leaving out the quotes still
+ * runs a name's commands. A shell started through another program ({@code env bash}) is not
+ * recognized.
  */
 public final class RunExternalProgramStep implements Step {
 
@@ -42,6 +46,9 @@ public final class RunExternalProgramStep implements Step {
         Params params = new Params(rawParams);
         this.command = params.stringList("command");
         this.timeoutSeconds = params.integer("timeoutSeconds", 60);
+        if (isShell(command.get(0))) {
+            refusePaths();
+        }
     }
 
     @Override
@@ -50,9 +57,6 @@ public final class RunExternalProgramStep implements Step {
         variables.put("jobId", job.id());
         variables.put("workDir", job.workDir().toString());
         variables.put("inputFile", job.inputFile().toString());
-        if (isShell(command.get(0))) {
-            refuseUnsafe(variables);
-        }
         List<String> resolved = command.stream().map(arg -> substitute(arg, variables)).toList();
 
         Path logFile = job.workDir().resolve("external-" + job.currentStep() + ".log");
@@ -91,9 +95,6 @@ public final class RunExternalProgramStep implements Step {
     private static final Set<String> SHELLS = Set.of(
             "cmd", "sh", "bash", "zsh", "dash", "ksh", "powershell", "pwsh", "wsl");
 
-    private static final Pattern SAFE_FOR_A_SHELL =
-            Pattern.compile("[\\p{L}\\p{M}\\p{N} _.\\-()\\\\/:~+@#]*");
-
     private static boolean isShell(String program) {
         String name = program.substring(
                 Math.max(program.lastIndexOf('/'), program.lastIndexOf('\\')) + 1)
@@ -104,17 +105,19 @@ public final class RunExternalProgramStep implements Step {
         return SHELLS.contains(name.endsWith(".exe") ? name.substring(0, name.length() - 4) : name);
     }
 
-    /** Fails if a value the command uses could be read by a shell as more than a name. */
-    private void refuseUnsafe(Map<String, String> variables) {
-        variables.forEach((name, value) -> {
-            String placeholder = "${" + name + "}";
-            if (command.stream().anyMatch(arg -> arg.contains(placeholder))
-                    && !SAFE_FOR_A_SHELL.matcher(value).matches()) {
-                throw new IllegalStateException("not running '" + command.get(0) + "': "
-                        + placeholder + " holds characters a shell would read as commands; have"
-                        + " the script read PRINTLAB_INPUT_FILE or PRINTLAB_WORK_DIR instead");
-            }
-        });
+    /** Rejects a shell command that would have a path put into the text the shell parses. */
+    private void refusePaths() {
+        refusePlaceholder("${inputFile}", "PRINTLAB_INPUT_FILE");
+        refusePlaceholder("${workDir}", "PRINTLAB_WORK_DIR");
+    }
+
+    private void refusePlaceholder(String placeholder, String variable) {
+        if (command.stream().anyMatch(arg -> arg.contains(placeholder))) {
+            throw new IllegalArgumentException("'" + command.get(0) + "' is a shell or batch"
+                    + " file, so its command can't use " + placeholder + ", which could run as a"
+                    + " command; have the script read the " + variable
+                    + " environment variable, quoted");
+        }
     }
 
     /** One pass, so text put in by one value is never expanded as another placeholder. */

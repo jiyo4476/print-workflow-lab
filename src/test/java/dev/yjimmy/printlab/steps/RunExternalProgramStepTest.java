@@ -100,21 +100,27 @@ public class RunExternalProgramStepTest {
     }
 
     @Test
-    public void aShellOrBatchFileIsNotGivenAFileNameThatWouldRunAsACommand() throws Exception {
+    public void aShellOrBatchFileCannotBeGivenAPathPlaceholder() {
         for (List<String> command : List.of(
                 List.of("notify.cmd", "${inputFile}"),
                 List.of("C:/scripts/Notify.BAT", "${inputFile}"),
-                List.of("bash", "-c", "echo ${inputFile}"),
+                List.of("pwsh", "-Command", "Write-Output ${inputFile}"),
+                List.of("pwsh", "-File", "notify.ps1", "${inputFile}"),
+                List.of("bash", "-c", "ls ${workDir}"),
                 List.of("cmd.exe", "/c", "type", "${inputFile}"))) {
-            Path input = Files.writeString(tmp.resolve("a&hostname&.pdf"), "pdf");
-            job = TestJobs.newJob(tmp, input);
+            IllegalArgumentException e = assertThrows(command.toString(),
+                    IllegalArgumentException.class,
+                    () -> new RunExternalProgramStep(params(command)));
 
-            run(params(command));
-
-            assertEquals(command.toString(), JobState.ERROR, job.state());
-            assertThat(job.errorMessage()).contains("${inputFile}")
-                    .contains("PRINTLAB_INPUT_FILE");
+            assertThat(e.getMessage())
+                    .contains(command.toString().contains("${workDir}")
+                            ? "PRINTLAB_WORK_DIR" : "PRINTLAB_INPUT_FILE");
         }
+    }
+
+    @Test
+    public void aShellCanBeGivenTheJobId() {
+        new RunExternalProgramStep(params(List.of("bash", "-c", "echo ${jobId}")));
     }
 
     @Test
