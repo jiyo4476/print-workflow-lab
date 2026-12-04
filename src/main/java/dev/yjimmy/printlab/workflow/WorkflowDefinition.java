@@ -7,9 +7,12 @@ import com.fasterxml.jackson.dataformat.yaml.YAMLFactory;
 import java.io.IOException;
 import java.nio.file.Path;
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
+import java.util.regex.Pattern;
 
 /**
  * A workflow as configuration: its steps, grouped into the fixed {@link Phase}s and run in order.
@@ -62,6 +65,7 @@ public record WorkflowDefinition(String name, String description, List<StepDefin
 
     public WorkflowDefinition {
         steps = steps == null ? List.of() : List.copyOf(steps);
+        checkNames(steps);
         for (int i = 1; i < steps.size(); i++) {
             StepDefinition before = steps.get(i - 1);
             StepDefinition step = steps.get(i);
@@ -73,6 +77,28 @@ public record WorkflowDefinition(String name, String description, List<StepDefin
             }
         }
     }
+
+    /**
+     * A step's name finds it again on a retry and names its log file, so it must be there, be
+     * unique and be usable in a file name.
+     */
+    private static void checkNames(List<StepDefinition> steps) {
+        Set<String> names = new HashSet<>();
+        for (StepDefinition step : steps) {
+            String name = step.name();
+            if (name == null || name.isBlank() || UNSAFE_IN_NAME.matcher(name).find()) {
+                throw new IllegalArgumentException("A step name must not be blank or hold control"
+                        + " characters or any of \\ / : * ? \" < > |, found "
+                        + (name == null ? "none" : "'" + name.replaceAll("\\p{Cntrl}", "?") + "'")
+                        + " on a step of type '" + step.type() + "'");
+            }
+            if (!names.add(name)) {
+                throw new IllegalArgumentException("The workflow has two steps called '" + name + "'");
+            }
+        }
+    }
+
+    private static final Pattern UNSAFE_IN_NAME = Pattern.compile("[\\p{Cntrl}\\\\/:*?\"<>|]");
 
     /** The steps in {@code phase}, in order; empty if it has none. */
     public List<StepDefinition> steps(Phase phase) {
@@ -112,6 +138,10 @@ public record WorkflowDefinition(String name, String description, List<StepDefin
             previous = phase;
             if (entry.getValue() != null) {
                 for (YamlStep s : entry.getValue()) {
+                    if (s == null) {
+                        throw new IllegalArgumentException("Workflow '" + yaml.name() + "' has an"
+                                + " empty step in phase '" + phase.yamlName() + "'");
+                    }
                     steps.add(new StepDefinition(s.name(), s.type(), phase, s.params(), s.when()));
                 }
             }

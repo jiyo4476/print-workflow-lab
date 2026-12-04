@@ -53,6 +53,9 @@ Plain JDBC rather than an ORM is deliberate practice in SQL schema design and qu
   by queue.
 - **FR-5** Deleting a job cascades to its documents and properties.
 - **FR-6** Saving a job with its documents is one transaction; a failure leaves no partial rows.
+  A property name or value, error message, step name, queue or format too long for its column is
+  stored cut short, ending in `...`, and NUL characters are dropped, so such a value can't stop a
+  job's state being saved. A job ticket line over those limits fails the job with its line number.
 - **FR-7** A job completed before a restart is readable after it; a failed job is stored with its
   error and failing step.
 

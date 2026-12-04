@@ -31,13 +31,20 @@ final class OutputFiles {
         }
         String queue = doc.document().property("queue");
         int position = 0;
+        boolean found = false;
         for (StoredDocument d : jobDocuments) {
             if (Objects.equals(queue, d.document().property("queue"))) {
                 position++;
             }
             if (d.id() == doc.id()) {
+                found = true;
                 break;
             }
+        }
+        // An id that isn't among its job's documents has no position: counting on to the end
+        // would give the queue's last file, which is another document's.
+        if (!found) {
+            return Optional.empty();
         }
         String folder = queue == null ? "" : queue + "/";
         String name = folder + String.format("%05d", position)

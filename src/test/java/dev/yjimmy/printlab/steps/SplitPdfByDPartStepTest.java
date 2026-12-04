@@ -357,6 +357,20 @@ public class SplitPdfByDPartStepTest {
     }
 
     @Test
+    public void anInputNamedLikeTheCleanCopyIsKept() throws Exception {
+        Path written = write(flat(2, "<< /Start 3 0 R /End 4 0 R >>"));
+        // Where JobIntake puts a claimed input: in the job's own work folder.
+        Job job = TestJobs.newJob("clash", folder.getRoot().toPath(), written);
+        Path input = Files.copy(written, job.workDir().resolve("normalized.pdf"));
+        Job claimed = new Job("clash", input, job.workDir());
+
+        new SplitPdfByDPartStep(params(null, null)).execute(claimed);
+
+        assertThat(claimed.documents()).hasSize(1);
+        assertThat(input).hasSameBinaryContentAs(written);
+    }
+
+    @Test
     public void fileTheReaderCanReadIsNotCopied() throws Exception {
         Job job = run(write(flat(2, "<< /Start 3 0 R /End 4 0 R >>")), params(null, null));
 

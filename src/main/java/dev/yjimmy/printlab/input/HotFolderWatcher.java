@@ -70,6 +70,22 @@ public final class HotFolderWatcher {
     private final Set<Path> unmatched = new HashSet<>();
     private int unmatchedReports;
 
+    /** How a file's size is read; tests pretend a file keeps growing. */
+    @FunctionalInterface
+    interface Sizer {
+        long size(Path file) throws IOException;
+    }
+
+    private Sizer sizer = Files::size;
+    /** Size checks before giving up on a file for this round: about a minute. */
+    private int maxStableChecks = 120;
+
+    /** For tests. */
+    void sizeOf(Sizer sizer, int maxStableChecks) {
+        this.sizer = sizer;
+        this.maxStableChecks = maxStableChecks;
+    }
+
     public HotFolderWatcher(Path folder, String glob, FileHandler onFile) {
         this(folder, glob, onFile, STABLE_CHECK, RESCAN_INTERVAL);
     }
@@ -178,8 +194,8 @@ public final class HotFolderWatcher {
         try {
             waitUntilStable(file);
             // Its ticket, if any, must be complete too: the claim takes it as it is.
-            Path ticket = SetJobPropsFromTextFileStep.ticketFor(file);
-            if (Files.isRegularFile(ticket)) {
+            Path ticket = JobIntake.findTicket(SetJobPropsFromTextFileStep.ticketFor(file));
+            if (ticket != null) {
                 try {
                     waitUntilStable(ticket);
                 } catch (NoSuchFileException e) {
@@ -206,11 +222,15 @@ public final class HotFolderWatcher {
 
     private void waitUntilStable(Path file) throws IOException, InterruptedException {
         long previous = -1;
-        long size = Files.size(file);
-        while (size != previous) {
+        long size = sizer.size(file);
+        for (int checks = 0; size != previous; checks++) {
+            if (checks == maxStableChecks) {
+                // Let the other files through; the rescan comes back to this one.
+                throw new IOException(file.getFileName() + " is still being written");
+            }
             Thread.sleep(stableCheck.toMillis());
             previous = size;
-            size = Files.size(file);
+            size = sizer.size(file);
         }
     }
 
