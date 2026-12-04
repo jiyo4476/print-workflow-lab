@@ -1,7 +1,9 @@
 package dev.yjimmy.printlab.input;
 
 import dev.yjimmy.printlab.steps.SetJobPropsFromTextFileStep;
+import dev.yjimmy.printlab.workflow.ErrorFolder;
 import dev.yjimmy.printlab.workflow.Job;
+import dev.yjimmy.printlab.workflow.JobSummaryWriter;
 import java.io.IOException;
 import java.nio.file.DirectoryStream;
 import java.nio.file.FileAlreadyExistsException;
@@ -65,13 +67,21 @@ public final class JobIntake {
         Path workDir = workRoot.resolve(id);
         Files.createDirectories(workDir);
         Path expected = SetJobPropsFromTextFileStep.ticketFor(file);
+        // The app writes these two next to the input, and would overwrite it.
+        String name = file.getFileName().toString();
+        if (name.equalsIgnoreCase(JobSummaryWriter.FILE_NAME)
+                || name.equalsIgnoreCase(ErrorFolder.ERROR_FILE_NAME)) {
+            name = "input-" + name;
+        }
         Path ticket = null;
         Path claimedTicket = null;
         Path input;
         try {
             ticket = findTicket(expected);
-            claimedTicket = claimJobTicket(ticket, workDir, expected.getFileName().toString());
-            input = Files.move(file, workDir.resolve(file.getFileName()));
+            claimedTicket = claimJobTicket(ticket, workDir,
+                    SetJobPropsFromTextFileStep.ticketFor(file.resolveSibling(name))
+                            .getFileName().toString());
+            input = Files.move(file, workDir.resolve(name));
         } catch (IOException | RuntimeException e) {
             try {
                 if (claimedTicket != null) {
@@ -119,7 +129,7 @@ public final class JobIntake {
      * The ticket {@code expected} names, ignoring case in its name as the watcher does (so
      * {@code run.pdf.JOBPROPS} counts on Linux too), or null if there is none.
      */
-    private static Path findTicket(Path expected) throws IOException {
+    static Path findTicket(Path expected) throws IOException {
         if (Files.isRegularFile(expected)) {
             return expected;
         }

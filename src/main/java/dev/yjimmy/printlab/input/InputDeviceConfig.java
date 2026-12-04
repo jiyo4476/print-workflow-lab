@@ -103,6 +103,8 @@ public final class InputDeviceConfig {
             }
             try {
                 FileSystems.getDefault().getPathMatcher("glob:" + device.glob());
+                // The watcher matches in lower case, which can turn a valid range into a bad one.
+                FileSystems.getDefault().getPathMatcher("glob:" + device.glob().toLowerCase(Locale.ROOT));
             } catch (IllegalArgumentException e) {
                 throw new IllegalArgumentException("Input device '" + device.name()
                         + "' has an invalid glob '" + device.glob() + "': " + e.getMessage(), e);
