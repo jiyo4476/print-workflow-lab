@@ -50,13 +50,20 @@ final class RetryService {
      * the second sees the first as pending and is refused.
      *
      * @throws ApiException 404 if there is no such job; 409 if it is not a failed job, is already
-     *     being retried, or its input is gone; 500 if its files can't be moved
+     *     being retried, or its input is gone; 503 if the app is stopping; 500 if its files
+     *     can't be moved
      */
     synchronized Accepted retry(String jobId) throws IOException {
+        // Before the job is read: a retry saves the job before it stops being pending, so a
+        // job that isn't pending here is read as that retry left it. The other way round, a
+        // retry finishing in between would leave a stale ERROR to be retried again.
+        if (pending.contains(jobId)) {
+            throw new ApiException(409, "job " + jobId + " is already running");
+        }
         StoredJob stored = jobs.findJob(jobId)
                 .orElseThrow(() -> ApiException.notFound("there is no job with id " + jobId));
         JobSummary summary = stored.summary();
-        if (pending.contains(jobId) || summary.state() == JobState.PROCESSING) {
+        if (summary.state() == JobState.PROCESSING) {
             throw new ApiException(409, "job " + jobId + " is already running");
         }
         if (summary.state() != JobState.ERROR) {
@@ -87,6 +94,9 @@ final class RetryService {
         pending.add(jobId);
         try {
             runner.start(job, device, step, () -> pending.remove(jobId));
+        } catch (IllegalStateException e) {
+            pending.remove(jobId);
+            throw new ApiException(503, e.getMessage());
         } catch (RuntimeException e) {
             pending.remove(jobId);
             throw e;
@@ -97,7 +107,7 @@ final class RetryService {
     /**
      * Moves the input (and its job ticket) from the error folder back to the work folder, then
      * removes the error folder. If the input is already in the work folder, an earlier retry
-     * moved it and failed to start, so nothing moves.
+     * moved it and failed later, so only a ticket it left behind still moves.
      */
     private void restoreInput(String jobId, Path input) throws IOException {
         Path errorJob = errorDir.resolve(jobId);
@@ -110,11 +120,12 @@ final class RetryService {
             }
             Files.createDirectories(input.getParent());
             Files.move(fromError, input);
-            Path ticketFromError = errorJob.resolve(
-                    SetJobPropsFromTextFileStep.ticketFor(input).getFileName());
-            if (Files.isRegularFile(ticketFromError)) {
-                Files.move(ticketFromError, SetJobPropsFromTextFileStep.ticketFor(input));
-            }
+        }
+        // On its own, not only with the input: the folder it may still be in is deleted next.
+        Path ticket = SetJobPropsFromTextFileStep.ticketFor(input);
+        Path ticketFromError = errorJob.resolve(ticket.getFileName());
+        if (Files.isRegularFile(ticketFromError) && !Files.exists(ticket)) {
+            Files.move(ticketFromError, ticket);
         }
         deleteRecursively(errorJob);
     }
