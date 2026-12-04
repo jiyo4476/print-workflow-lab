@@ -7,9 +7,11 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.Deque;
 import java.util.HashMap;
 import java.util.HashSet;
+import java.util.IdentityHashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -167,6 +169,9 @@ public final class PdfDocumentReader {
     private List<PdfPage> readPageTree() {
         List<PdfPage> found = new ArrayList<>();
         Set<PdfReference> visited = new HashSet<>();
+        // A kid can be a direct dictionary, which only its identity gives away when it recurs
+        // (through a /Kids array that is itself referenced). resolve() caches, so it does.
+        Set<PdfDictionary> nodes = Collections.newSetFromMap(new IdentityHashMap<>());
         Deque<Pending> stack = new ArrayDeque<>();
         stack.push(new Pending(catalog.get("Pages"), Map.of()));
         while (!stack.isEmpty()) {
@@ -181,6 +186,10 @@ public final class PdfDocumentReader {
             if (!(node instanceof PdfDictionary dictionary)) {
                 throw new PdfFormatException(offset, "page tree node "
                         + (reference != null ? reference : pending.node()) + " is not a dictionary: " + node);
+            }
+            if (!nodes.add(dictionary)) {
+                throw new PdfFormatException(offset,
+                        "a page tree node appears more than once in the page tree");
             }
             Map<String, PdfObject> inherited = new HashMap<>(pending.inherited());
             for (String key : INHERITABLE) {
