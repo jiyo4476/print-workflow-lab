@@ -61,12 +61,30 @@ public final class PdfDocumentReader {
         this.headerVersion = headerVersion;
         this.xref = xref;
         this.decoder = new StreamDecoder(xref::resolve, StreamDecoder.DEFAULT_MAX_DECODED_BYTES);
-        PdfObject root = xref.resolve(xref.trailer().get("Root"));
-        if (!(root instanceof PdfDictionary dictionary)) {
+        this.catalog = readCatalog(xref);
+    }
+
+    /** The catalog, or null for an encrypted file whose catalog can't be read without its key. */
+    private static PdfDictionary readCatalog(XrefReader xref) {
+        boolean encrypted = xref.trailer().get("Encrypt") != null;
+        try {
+            PdfObject root = xref.resolve(xref.trailer().get("Root"));
+            if (root instanceof PdfDictionary dictionary) {
+                return dictionary;
+            }
             throw new PdfFormatException(xref.startxref(),
                     "the trailer's /Root must be the catalog dictionary, found " + root);
+        } catch (PdfFormatException e) {
+            if (encrypted) {
+                return null;
+            }
+            throw e;
         }
-        this.catalog = dictionary;
+    }
+
+    /** False for an encrypted file whose catalog is in an object stream, so can't be read. */
+    public boolean isCatalogReadable() {
+        return catalog != null;
     }
 
     public static PdfDocumentReader open(Path file) throws IOException {
@@ -126,7 +144,7 @@ public final class PdfDocumentReader {
 
     /** The catalog's {@code /Version}, if it has one that parses. */
     public Optional<PdfVersion> catalogVersion() {
-        return xref.resolve(catalog.get("Version")) instanceof PdfName name
+        return xref.resolve(catalog().get("Version")) instanceof PdfName name
                 ? PdfVersion.parse(name.name()) : Optional.empty();
     }
 
@@ -139,8 +157,9 @@ public final class PdfDocumentReader {
         return xref.trailer();
     }
 
+    /** The catalog; empty if it isn't {@link #isCatalogReadable readable}. */
     public PdfDictionary catalog() {
-        return catalog;
+        return catalog == null ? PdfDictionary.of() : catalog;
     }
 
     public XrefReader xref() {
@@ -180,6 +199,10 @@ public final class PdfDocumentReader {
         // (through a /Kids array that is itself referenced). resolve() caches, so it does.
         Set<PdfDictionary> nodes = Collections.newSetFromMap(new IdentityHashMap<>());
         Deque<Pending> stack = new ArrayDeque<>();
+        if (catalog == null) {
+            throw new PdfFormatException(xref.startxref(),
+                    "the file is encrypted, so its catalog and pages can't be read");
+        }
         stack.push(new Pending(catalog.get("Pages"), Map.of()));
         while (!stack.isEmpty()) {
             Pending pending = stack.pop();
@@ -200,11 +223,13 @@ public final class PdfDocumentReader {
             }
             Map<String, PdfObject> inherited = new HashMap<>(pending.inherited());
             for (String key : INHERITABLE) {
-                if (dictionary.get(key) != null) {
-                    inherited.put(key, xref.resolve(dictionary.get(key)));
+                // A reference to no object is the same as no entry (7.3.10).
+                PdfObject value = xref.resolve(dictionary.get(key));
+                if (value != null && value != PdfNull.INSTANCE) {
+                    inherited.put(key, value);
                 }
             }
-            PdfObject type = dictionary.get("Type");
+            PdfObject type = xref.resolve(dictionary.get("Type"));
             boolean isNode = PdfName.of("Pages").equals(type) || type == null && dictionary.get("Kids") != null;
             if (isNode) {
                 if (!(xref.resolve(dictionary.get("Kids")) instanceof PdfArray kids)) {
@@ -243,6 +268,9 @@ public final class PdfDocumentReader {
         }
         List<PdfIndirectObject> streams = new ArrayList<>();
         for (PdfObject part : parts) {
+            if (xref.resolve(part) == PdfNull.INSTANCE) {
+                continue;
+            }
             Optional<PdfIndirectObject> object = part instanceof PdfReference ref
                     ? xref.indirectObject(ref) : Optional.empty();
             if (object.isEmpty() || !(object.get().object() instanceof PdfStream)) {

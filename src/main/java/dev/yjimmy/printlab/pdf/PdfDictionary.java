@@ -42,7 +42,7 @@ public record PdfDictionary(Map<String, PdfObject> entries) implements PdfObject
     @Override
     public String toString() {
         return entries.entrySet().stream()
-                .map(e -> "/" + e.getKey() + " " + e.getValue())
+                .map(e -> new PdfName(e.getKey()) + " " + e.getValue())
                 .collect(Collectors.joining(" ", "<<", ">>"));
     }
 }

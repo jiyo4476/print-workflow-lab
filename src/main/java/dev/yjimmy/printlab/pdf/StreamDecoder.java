@@ -81,7 +81,7 @@ public final class StreamDecoder {
             String filter = filters.get(i);
             if (!filter.equals("FlateDecode")) {
                 throw new UnsupportedFilterException(filter,
-                        "/" + filter + " is not supported; only /FlateDecode is decoded");
+                        new PdfName(filter) + " is not supported; only /FlateDecode is decoded");
             }
             PdfDictionary parameters = parameters(stream, i);
             int predictor = number(parameters, "Predictor", 1);
@@ -105,6 +105,11 @@ public final class StreamDecoder {
     /** The {@code /DecodeParms} for filter {@code index}: a dictionary, or one in an array. */
     private PdfDictionary parameters(PdfStream stream, int index) {
         PdfObject parameters = resolve(stream.dictionary().get("DecodeParms"));
+        if (parameters instanceof PdfDictionary single && single.get("Predictor") != null
+                && filters(stream).size() > 1) {
+            throw new UnsupportedFilterException("FlateDecode", "several filters with one /DecodeParms"
+                    + " dictionary, not an array, don't say which one it is for");
+        }
         if (parameters instanceof PdfArray array) {
             parameters = index < array.size() ? resolve(array.get(index)) : null;
         }

@@ -170,7 +170,7 @@ public class XrefReaderTest {
         PdfFormatException e = assertThrows(PdfFormatException.class,
                 () -> reader.resolve(new PdfReference(3, 0)));
 
-        assertThat(e.getMessage()).contains("its stream /Length refers back to the object itself");
+        assertThat(e.getMessage()).contains("its stream's /Length, /Filter or /DecodeParms refers back to the object itself");
     }
 
     /**
