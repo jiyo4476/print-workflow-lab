@@ -9,6 +9,8 @@ import java.io.IOException;
 import java.sql.Connection;
 import java.sql.SQLException;
 import java.time.Clock;
+import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -140,6 +142,30 @@ public final class JdbcJobStore implements JobStore {
     /** All of a job's documents with their ids, in sequence order. */
     public List<StoredDocument> findStoredDocuments(String jobId) throws IOException {
         return read(c -> documents.findStoredByJob(c, jobId));
+    }
+
+    /**
+     * The documents with these ids, and all the documents of their jobs, in one snapshot. A save
+     * gives a job's documents new ids, so reading them apart could pair an id from before a save
+     * with siblings from after it.
+     */
+    public DocumentSelection selectDocuments(List<Long> ids) throws IOException {
+        return readSnapshot(c -> {
+            List<StoredDocument> found = new ArrayList<>();
+            Map<String, List<StoredDocument>> byJob = new HashMap<>();
+            for (long id : ids) {
+                Optional<StoredDocument> doc = documents.find(c, id);
+                if (doc.isEmpty()) {
+                    continue;
+                }
+                found.add(doc.get());
+                String jobId = doc.get().jobId();
+                if (!byJob.containsKey(jobId)) {
+                    byJob.put(jobId, documents.findStoredByJob(c, jobId));
+                }
+            }
+            return new DocumentSelection(found, byJob);
+        });
     }
 
     /**

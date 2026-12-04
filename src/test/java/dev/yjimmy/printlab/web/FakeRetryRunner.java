@@ -18,6 +18,8 @@ final class FakeRetryRunner implements RetryRunner {
     private final List<Queued> queued = new ArrayList<>();
     /** The engine retries run on. */
     WorkflowEngine engine;
+    /** When true, {@link #start} refuses, as the runner does while the app is stopping. */
+    boolean refuseToStart;
     /** When true, {@link #start} runs the retry at once instead of queueing it. */
     boolean runAtOnce = true;
     /** The devices {@link #check} was asked about, so a test can see the device was checked. */
@@ -31,6 +33,9 @@ final class FakeRetryRunner implements RetryRunner {
 
     @Override
     public void start(Job job, String device, String step, Runnable done) {
+        if (refuseToStart) {
+            throw new IllegalStateException("the app is stopping and can't start the retry");
+        }
         if (runAtOnce) {
             run(new Queued(job, step, done));
         } else {

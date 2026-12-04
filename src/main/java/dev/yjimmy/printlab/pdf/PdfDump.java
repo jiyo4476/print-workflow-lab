@@ -195,8 +195,12 @@ public final class PdfDump {
             line(out, "  Contents  none");
         }
         List<byte[]> parts = new ArrayList<>();
+        long size = 0;
         for (PdfIndirectObject stream : streams) {
             Decoded decoded = describe(pdf, (PdfStream) stream.object());
+            if (decoded.data() != null) {
+                size = pdf.contentSize(page, stream, size, parts.size(), decoded.data());
+            }
             parts.add(decoded.data());
             line(out, "  Contents  " + stream.reference() + "  " + decoded.summary());
         }
@@ -204,7 +208,7 @@ public final class PdfDump {
             line(out, "% the content can't be shown: a stream above can't be decoded");
             return false;
         }
-        ContentStreamParser parser = new ContentStreamParser(PdfDocumentReader.join(page, streams, parts));
+        ContentStreamParser parser = new ContentStreamParser(PdfDocumentReader.join(parts));
         Map<String, Integer> open = new TreeMap<>();
         int depth = 0;
         int compatibility = 0;

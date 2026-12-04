@@ -82,6 +82,10 @@ public final class WorkflowContextListener implements ServletContextListener {
                     + " answers 503");
         }
         StepRegistry registry = registry(config);
+        if (jobs != null) {
+            // Before the devices start, so no job of this run can look unfinished.
+            new StartupReconciler(jobs, config.workRoot(), config.errorDir(), clock).run();
+        }
         InputDevices devices = startDevices(config, clock, store, registry);
         RetryService retries = devices == null || jobs == null ? null
                 : new RetryService(jobs, runnerFor(devices), config.workRoot(), config.errorDir());

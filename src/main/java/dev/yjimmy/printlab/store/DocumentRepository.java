@@ -46,8 +46,8 @@ public final class DocumentRepository {
             ps.setString(1, jobId);
             ps.setInt(2, d.sequence());
             ps.setInt(3, d.inputSequence());
-            ps.setString(4, d.property("format"));
-            ps.setString(5, d.property("queue"));
+            ps.setString(4, Columns.fit(d.property("format"), Columns.FORMAT));
+            ps.setString(5, Columns.fit(d.property("queue"), Columns.QUEUE));
             ps.setString(6, d.file() == null ? null : d.file().toString());
             ps.executeUpdate();
             try (ResultSet keys = ps.getGeneratedKeys()) {
@@ -58,7 +58,7 @@ public final class DocumentRepository {
         try (PreparedStatement ps = c.prepareStatement(
                 "INSERT INTO document_properties (document_id, prop_name, prop_value)"
                         + " VALUES (?, ?, ?)")) {
-            for (Map.Entry<String, String> e : d.properties().entrySet()) {
+            for (Map.Entry<String, String> e : Columns.fit(d.properties()).entrySet()) {
                 ps.setLong(1, id);
                 ps.setString(2, e.getKey());
                 ps.setString(3, e.getValue());

@@ -116,6 +116,10 @@ public final class SetJobPropsFromTextFileStep implements Step {
         log.info("{} set {} job properties from {}", job.id(), read.size(), name);
     }
 
+    /** The longest name and value the database keeps whole. */
+    private static final int MAX_NAME_LENGTH = 255;
+    private static final int MAX_VALUE_LENGTH = 2000;
+
     /** Parses {@code name=value} lines; {@code source} names the file in error messages. */
     static Map<String, String> parse(List<String> lines, String source) {
         Map<String, String> properties = new LinkedHashMap<>();
@@ -129,16 +133,23 @@ public final class SetJobPropsFromTextFileStep implements Step {
             }
             int eq = line.indexOf('=');
             if (eq < 0) {
+                String quoted = line.length() <= 80 ? line : line.substring(0, 80) + "...";
                 throw new IllegalStateException(source + " line " + (i + 1)
-                        + " isn't name=value: '" + line + "'");
+                        + " isn't name=value: '" + quoted + "'");
             }
             String key = line.substring(0, eq).strip();
             if (key.isEmpty()) {
                 throw new IllegalStateException(source + " line " + (i + 1)
                         + " has no property name before '='");
             }
+            String value = line.substring(eq + 1).strip();
+            if (key.length() > MAX_NAME_LENGTH || value.length() > MAX_VALUE_LENGTH) {
+                throw new IllegalStateException(source + " line " + (i + 1) + " is too long: a"
+                        + " property name may be " + MAX_NAME_LENGTH + " characters and a value "
+                        + MAX_VALUE_LENGTH);
+            }
             properties.remove(key);
-            properties.put(key, line.substring(eq + 1).strip());
+            properties.put(key, value);
         }
         return properties;
     }

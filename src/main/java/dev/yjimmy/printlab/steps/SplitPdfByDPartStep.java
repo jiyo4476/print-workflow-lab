@@ -161,7 +161,9 @@ public final class SplitPdfByDPartStep implements Step {
     @Override
     public void execute(Job job) throws Exception {
         Path docsDir = Files.createDirectories(job.workDir().resolve("documents"));
-        Path clean = job.workDir().resolve("normalized.pdf");
+        // A new name each time: the claimed input lives in the work folder too, whatever it's
+        // called, and this file is deleted below.
+        Path clean = Files.createTempFile(job.workDir(), "normalized-", ".pdf");
         try {
             HeapLimit.run(job.inputFile(), "SplitPdfByDPart", maxHeap,
                     () -> split(job, docsDir, clean));
