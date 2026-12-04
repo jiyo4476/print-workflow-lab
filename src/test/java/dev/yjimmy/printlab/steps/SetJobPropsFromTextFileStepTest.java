@@ -117,6 +117,17 @@ public class SetJobPropsFromTextFileStepTest {
     }
 
     @Test
+    public void overLongNamesAndValuesFailWithoutQuotingThem() {
+        String huge = "x".repeat(5000);
+        for (String line : List.of("note=" + huge, huge + "=v", huge)) {
+            IllegalStateException e = assertThrows(IllegalStateException.class,
+                    () -> SetJobPropsFromTextFileStep.parse(List.of("a=1", line), "run.jobprops"));
+
+            assertThat(e.getMessage()).contains("run.jobprops line 2").hasSizeLessThan(300);
+        }
+    }
+
+    @Test
     public void emptyNameFailsWithItsLineNumber() throws Exception {
         ticket("run.pdf.jobprops", " =value");
 

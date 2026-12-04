@@ -4,7 +4,10 @@ import jakarta.servlet.ServletException;
 import jakarta.servlet.http.HttpServlet;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
+import jakarta.servlet.http.HttpServletResponseWrapper;
 import java.io.IOException;
+import java.net.URI;
+import java.net.URISyntaxException;
 import java.util.Arrays;
 import java.util.LinkedHashMap;
 import java.util.Map;
@@ -24,7 +27,14 @@ public abstract class JsonServlet extends HttpServlet {
     protected void service(HttpServletRequest req, HttpServletResponse resp)
             throws ServletException, IOException {
         try {
-            super.service(req, resp);
+            refuseCrossSite(req);
+            super.service(req, new HttpServletResponseWrapper(resp) {
+                // The servlet API answers an unsupported method with the container's HTML page.
+                @Override
+                public void sendError(int status, String message) throws IOException {
+                    writeError((HttpServletResponse) getResponse(), status, message, null);
+                }
+            });
         } catch (ApiException e) {
             writeError(resp, e.status(), e.getMessage(), e.offset());
         } catch (IOException e) {
@@ -37,12 +47,44 @@ public abstract class JsonServlet extends HttpServlet {
                 resp.resetBuffer();
                 writeError(resp, 500, "internal server error", null);
             }
-        } catch (RuntimeException e) {
+        } catch (RuntimeException | StackOverflowError | OutOfMemoryError e) {
+            // The Errors too, or the container's error page would show the stack trace.
             log.error("{} {} failed", req.getMethod(), req.getRequestURI(), e);
             if (!resp.isCommitted()) {
                 resp.resetBuffer();
                 writeError(resp, 500, "internal server error", null);
             }
+        }
+    }
+
+    /**
+     * Refuses a request that changes something when a browser says a page from somewhere else
+     * sent it: any web page an operator visits could otherwise start a retry or a reprint.
+     * Clients that aren't browsers send neither header and are let through.
+     */
+    private static void refuseCrossSite(HttpServletRequest req) {
+        if (req.getMethod().equals("GET") || req.getMethod().equals("HEAD")) {
+            return;
+        }
+        String site = req.getHeader("Sec-Fetch-Site");
+        String origin = req.getHeader("Origin");
+        boolean allowed;
+        if (site != null) {
+            allowed = site.equals("same-origin") || site.equals("none");
+        } else {
+            allowed = origin == null || sameHost(origin, req.getHeader("Host"));
+        }
+        if (!allowed) {
+            throw new ApiException(403, "requests from another site are refused");
+        }
+    }
+
+    private static boolean sameHost(String origin, String host) {
+        try {
+            String authority = new URI(origin).getAuthority();
+            return authority != null && authority.equalsIgnoreCase(host);
+        } catch (URISyntaxException e) {
+            return false;
         }
     }
 

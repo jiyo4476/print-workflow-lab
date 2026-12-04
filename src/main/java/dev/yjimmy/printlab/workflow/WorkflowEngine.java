@@ -121,6 +121,23 @@ public final class WorkflowEngine {
         }
     }
 
+    /**
+     * Fails a job that was queued but never run (the app is stopping), as a step failure would:
+     * the input goes to the error folder and the job is saved in ERROR at {@code step}, so it can
+     * be retried or resubmitted rather than being left in the work folder.
+     *
+     * @param step the step it would have started at, or {@code null} for the first
+     * @throws IllegalArgumentException if the workflow has no step called {@code step}
+     */
+    public void abandon(Job job, String step, String reason) {
+        if (step == null && steps.isEmpty()) {
+            return;
+        }
+        NamedStep s = steps.get(step == null ? 0 : indexOf(step));
+        job.moveTo(JobState.PROCESSING, s.phase(), s.name());
+        fail(job, s, clock.instant(), reason, null, Snapshot.of(job));
+    }
+
     private int indexOf(String step) {
         for (int i = 0; i < steps.size(); i++) {
             if (steps.get(i).name().equals(step)) {
@@ -148,16 +165,13 @@ public final class WorkflowEngine {
                 return;
             }
             log.info("{} -> step '{}'", job.id(), s.name());
-            if (s.when() != null && !s.when().test(job.properties())) {
-                log.info("{} skipped step '{}': its 'when' is false", job.id(), s.name());
-                job.addStepRecord(
-                        new StepRecord(s.name(), s.phase(), startedAt, clock.instant(),
-                                StepOutcome.SKIPPED));
-                saveJob(job);
-                continue;
-            }
+            boolean skipped;
             try {
-                s.step().execute(job);
+                // Inside the try: a regex condition on a very long property can overflow.
+                skipped = s.when() != null && !s.when().test(job.properties());
+                if (!skipped) {
+                    s.step().execute(job);
+                }
             } catch (Exception | StackOverflowError | LinkageError e) {
                 // StackOverflowError: PDFBox can recurse too deep on a deeply nested or malformed
                 // PDF. LinkageError: a missing or broken class. Both are about this one job, so
@@ -181,8 +195,11 @@ public final class WorkflowEngine {
                 }
                 return;
             }
-            job.addStepRecord(new StepRecord(
-                    s.name(), s.phase(), startedAt, clock.instant(), StepOutcome.COMPLETED));
+            if (skipped) {
+                log.info("{} skipped step '{}': its 'when' is false", job.id(), s.name());
+            }
+            job.addStepRecord(new StepRecord(s.name(), s.phase(), startedAt, clock.instant(),
+                    skipped ? StepOutcome.SKIPPED : StepOutcome.COMPLETED));
             saveJob(job);
         }
         // A finished job is in the complete phase, whether or not that phase has steps.

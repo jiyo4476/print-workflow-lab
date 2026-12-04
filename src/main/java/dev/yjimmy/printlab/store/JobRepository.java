@@ -51,8 +51,8 @@ public final class JobRepository {
     private static void bindState(PreparedStatement ps, JobSummary job) throws SQLException {
         ps.setString(1, job.state().name());
         ps.setString(2, job.phase().name());
-        ps.setString(3, job.currentStep());
-        ps.setString(4, job.errorMessage());
+        ps.setString(3, Columns.fit(job.currentStep(), Columns.STEP_NAME));
+        ps.setString(4, Columns.fit(job.errorMessage(), Columns.ERROR_MESSAGE));
         ps.setInt(5, job.documentCount());
     }
 
@@ -66,7 +66,7 @@ public final class JobRepository {
         }
         try (PreparedStatement insert = c.prepareStatement(
                 "INSERT INTO job_properties (job_id, prop_name, prop_value) VALUES (?, ?, ?)")) {
-            for (Map.Entry<String, String> e : properties.entrySet()) {
+            for (Map.Entry<String, String> e : Columns.fit(properties).entrySet()) {
                 insert.setString(1, jobId);
                 insert.setString(2, e.getKey());
                 insert.setString(3, e.getValue());
@@ -91,7 +91,7 @@ public final class JobRepository {
                 StepRecord s = steps.get(i);
                 insert.setString(1, jobId);
                 insert.setInt(2, i + 1);
-                insert.setString(3, s.name());
+                insert.setString(3, Columns.fit(s.name(), Columns.STEP_NAME));
                 insert.setString(4, s.phase().name());
                 insert.setTimestamp(5, Timestamp.from(s.startedAt()));
                 insert.setTimestamp(6, Timestamp.from(s.finishedAt()));
