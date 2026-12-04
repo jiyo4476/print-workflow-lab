@@ -127,7 +127,24 @@ public final class XrefReader {
      */
     static final int MAX_NESTED_READS = 32;
 
+    /**
+     * How much of a file one reader holds: each stream and section has its own cap, but a small
+     * file can have many of them.
+     *
+     * @param objectStreamBytes the most bytes all object streams together may decode to
+     * @param entries the most cross-reference entries all sections together may have
+     * @param itemsPerObject the most array items and dictionary entries, nested ones included,
+     *     in one object stored in an object stream
+     */
+    record Limits(long objectStreamBytes, int entries, int itemsPerObject) {
+
+        static final Limits DEFAULT =
+                new Limits(StreamDecoder.DEFAULT_MAX_DECODED_BYTES, MAX_OBJECTS, 1_000_000);
+    }
+
     private final byte[] data;
+    private final Limits limits;
+    private long objectStreamBytes;
     /** Oldest first: sections.get(0) is revision 1. */
     private final List<Section> sections;
     private final int revision;
@@ -142,11 +159,16 @@ public final class XrefReader {
 
     /** Reads every section and trailer; objects are read later, by {@link #resolve}. */
     public XrefReader(byte[] data) {
-        this(data, readSections(data), -1);
+        this(data, Limits.DEFAULT);
     }
 
-    private XrefReader(byte[] data, List<Section> sections, int revision) {
+    XrefReader(byte[] data, Limits limits) {
+        this(data, limits, readSections(data, limits.entries()), -1);
+    }
+
+    private XrefReader(byte[] data, Limits limits, List<Section> sections, int revision) {
         this.data = data;
+        this.limits = limits;
         this.sections = sections;
         this.revision = revision < 0 ? sections.size() : revision;
         for (Section section : sections.subList(0, this.revision)) {
@@ -160,7 +182,7 @@ public final class XrefReader {
             throw new IllegalArgumentException("revision " + n + " doesn't exist: the file has "
                     + sections.size());
         }
-        return n == revision ? this : new XrefReader(data, sections, n);
+        return n == revision ? this : new XrefReader(data, limits, sections, n);
     }
 
     /** Which revision this reader sees. */
@@ -180,7 +202,10 @@ public final class XrefReader {
 
     // ---------------------------------------------------------------- reading the sections
 
-    private static List<Section> readSections(byte[] data) {
+    private static List<Section> readSections(byte[] data, int maxEntries) {
+        // A /XRefStm many sections name is read once.
+        Map<Integer, Map<Integer, Entry>> hybridStreams = new HashMap<>();
+        long total = 0;
         Deque<Section> newestFirst = new ArrayDeque<>();
         Set<Integer> seen = new HashSet<>();
         int offset = findStartxref(data);
@@ -194,7 +219,12 @@ public final class XrefReader {
                 throw new PdfFormatException(offset, "more than " + MAX_SECTIONS
                         + " cross-reference sections");
             }
-            Section section = readSection(data, offset, from);
+            Section section = readSection(data, offset, from, hybridStreams);
+            total += section.entries().size();
+            if (total > maxEntries) {
+                throw new PdfFormatException(offset, "more than " + maxEntries
+                        + " cross-reference entries in all the sections");
+            }
             newestFirst.addLast(section);
             PdfObject prev = section.trailer().get("Prev");
             if (prev == null) {
@@ -246,10 +276,11 @@ public final class XrefReader {
         return -1;
     }
 
-    private static Section readSection(byte[] data, int offset, String from) {
+    private static Section readSection(byte[] data, int offset, String from,
+            Map<Integer, Map<Integer, Entry>> hybridStreams) {
         Token first = new PdfLexer(data, offset).next();
         if (first.isKeyword("xref")) {
-            return readTable(data, offset);
+            return readTable(data, offset, hybridStreams);
         }
         if (first.value() instanceof PdfNumber) {
             StreamSection stream = readStream(data, offset);
@@ -259,7 +290,8 @@ public final class XrefReader {
                 + "', not an 'xref' table or a cross-reference stream");
     }
 
-    private static Section readTable(byte[] data, int offset) {
+    private static Section readTable(byte[] data, int offset,
+            Map<Integer, Map<Integer, Entry>> hybridStreams) {
         PdfLexer lexer = new PdfLexer(data, offset);
         lexer.next(); // xref
         Map<Integer, Entry> table = new LinkedHashMap<>();
@@ -304,7 +336,7 @@ public final class XrefReader {
             // A hybrid file: the stream lists the objects a pre-1.5 reader can't see (those in
             // object streams). Entries the table has in use win; the stream fills in the rest.
             hybrid = offsetIn(data, trailer.get("XRefStm"), trailerOffset, "/XRefStm");
-            readStream(data, hybrid).entries().forEach((number, entry) -> {
+            hybridStreams.computeIfAbsent(hybrid, at -> readStream(data, at).entries()).forEach((number, entry) -> {
                 if (!(table.get(number) instanceof InFile)) {
                     table.put(number, entry);
                 }
@@ -580,6 +612,7 @@ public final class XrefReader {
         }
         int at = stream.first() + stream.offsets()[entry.index()];
         PdfParser parser = new PdfParser(stream.data(), this::resolve);
+        parser.limitTotalItems(limits.itemsPerObject());
         try {
             parser.seek(at);
             return new PdfIndirectObject(ref, parser.parseObject(), stream.fileOffset());
@@ -622,6 +655,11 @@ public final class XrefReader {
             decoded = decoder.decode(stream);
         } catch (UnsupportedFilterException e) {
             throw new PdfFormatException(inFile.offset(), name + " can't be decoded: " + e.getMessage());
+        }
+        objectStreamBytes += decoded.length;
+        if (objectStreamBytes > limits.objectStreamBytes()) {
+            throw new PdfFormatException(inFile.offset(), "the file's object streams decode to more than "
+                    + limits.objectStreamBytes() + " bytes in total, at " + name);
         }
         if (first > decoded.length) {
             throw new PdfFormatException(inFile.offset(), name + " has /First " + first

@@ -23,6 +23,10 @@ import java.io.ByteArrayOutputStream;
  */
 final class PngPredictor {
 
+    /** Far above any real image or cross-reference row; a row is allocated before it's read. */
+    private static final int MAX_ROW_BYTES = 1 << 24;
+    private static final int MAX_COLORS = 256;
+
     private PngPredictor() {
     }
 
@@ -33,13 +37,18 @@ final class PngPredictor {
      *     give no valid row length
      */
     static byte[] decode(byte[] data, int colors, int bitsPerComponent, int columns) {
-        long bitsPerPixel = (long) colors * bitsPerComponent;
-        int pixel = (int) Math.max(1, (bitsPerPixel + 7) / 8);
-        long rowLength = (bitsPerPixel * columns + 7) / 8;
-        if (colors < 1 || bitsPerComponent < 1 || columns < 1 || rowLength > Integer.MAX_VALUE - 8) {
+        // Table 8: /BitsPerComponent is 1, 2, 4, 8 or 16. With both factors bounded first, the
+        // products below can't overflow.
+        boolean valid = colors >= 1 && colors <= MAX_COLORS && columns >= 1
+                && bitsPerComponent >= 1 && bitsPerComponent <= 16
+                && Integer.bitCount(bitsPerComponent) == 1;
+        long bitsPerPixel = valid ? (long) colors * bitsPerComponent : 0;
+        long rowLength = valid ? (bitsPerPixel * columns + 7) / 8 : 0;
+        if (!valid || rowLength > MAX_ROW_BYTES) {
             throw new IllegalArgumentException("no valid row length for /Colors " + colors
                     + " /BitsPerComponent " + bitsPerComponent + " /Columns " + columns);
         }
+        int pixel = (int) Math.max(1, (bitsPerPixel + 7) / 8);
         int length = (int) rowLength;
         byte[] previous = new byte[length];
         byte[] row = new byte[length];

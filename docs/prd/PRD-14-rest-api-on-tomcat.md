@@ -63,7 +63,9 @@ framework, is practice in request handling, status codes, streaming and lifecycl
 - **FR-7** Every error is JSON `{ "error": "...", "status": N }`; an uncaught exception becomes a
   500 without a stack trace in the body.
 - **FR-8** `WorkflowContextListener` starts the input devices (PRD-06) and engine on
-  `contextInitialized`. On `contextDestroyed` it stops them, leaving no live watcher threads.
+  `contextInitialized`. With a database, it first fails jobs left received or processing by a
+  stopped app, if their work folder is under this app's work root, moving their inputs to the
+  error folder. On `contextDestroyed` it stops them, leaving no live watcher threads.
 - **FR-9** Configuration: `PRINTLAB_HOME` (for `hotfolder/`, `work/`, `output/`, `error/`) and
   the JDBC URL, user and password, read from environment variables first, then context params.
 - **FR-10** The CLI keeps working.
