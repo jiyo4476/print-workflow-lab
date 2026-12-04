@@ -1,0 +1,60 @@
+package dev.yjimmy.printlab.web;
+
+import static org.assertj.core.api.Assertions.assertThat;
+
+import dev.yjimmy.printlab.store.JdbcJobStore;
+import dev.yjimmy.printlab.testsupport.TestDatabases;
+import dev.yjimmy.printlab.testsupport.TickingClock;
+import dev.yjimmy.printlab.workflow.Job;
+import dev.yjimmy.printlab.workflow.JobState;
+import dev.yjimmy.printlab.workflow.JobSummary;
+import dev.yjimmy.printlab.workflow.Phase;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.List;
+import java.util.Map;
+import org.junit.Rule;
+import org.junit.Test;
+import org.junit.rules.TemporaryFolder;
+
+public class StartupReconcilerTest {
+
+    @Rule
+    public TemporaryFolder folder = new TemporaryFolder();
+
+    @Test
+    public void jobsLeftUnfinishedHereAreFailedAndTheirInputsMovedToTheErrorFolder() throws Exception {
+        JdbcJobStore jobs = new JdbcJobStore(TestDatabases.fresh(), TickingClock.oneSecondTicks());
+        Path work = folder.newFolder("work").toPath();
+        Path errors = folder.newFolder("error").toPath();
+        save(jobs, work, "running", JobState.PROCESSING, "split", true);
+        save(jobs, work, "queued", JobState.RECEIVED, null, true);
+        save(jobs, work, "elsewhere", JobState.PROCESSING, "split", false);
+        save(jobs, work, "done", JobState.COMPLETE, null, true);
+
+        new StartupReconciler(jobs, work, errors, TickingClock.oneSecondTicks()).run();
+
+        JobSummary running = jobs.findJob("running").orElseThrow().summary();
+        assertThat(running.state()).isEqualTo(JobState.ERROR);
+        assertThat(running.currentStep()).isEqualTo("split");
+        assertThat(running.errorMessage()).contains("the app stopped");
+        assertThat(errors.resolve("running").resolve("in.pdf")).exists();
+        assertThat(errors.resolve("running").resolve("error.txt")).exists();
+        assertThat(jobs.findJob("queued").orElseThrow().summary().state()).isEqualTo(JobState.ERROR);
+        assertThat(jobs.findJob("elsewhere").orElseThrow().summary().state())
+                .as("no work folder here: it may be another instance's job")
+                .isEqualTo(JobState.PROCESSING);
+        assertThat(jobs.findJob("done").orElseThrow().summary().state()).isEqualTo(JobState.COMPLETE);
+    }
+
+    private static void save(JdbcJobStore jobs, Path work, String id, JobState state, String step,
+            boolean workFolder) throws Exception {
+        Path workDir = work.resolve(id);
+        if (workFolder) {
+            Files.createDirectories(workDir);
+            Files.writeString(workDir.resolve("in.pdf"), "x");
+        }
+        jobs.save(Job.restore(id, workDir.resolve("in.pdf"), workDir, Map.of("inputFileName", "in.pdf"),
+                List.of(), List.of(), state, Phase.PREPARE, step, null));
+    }
+}
