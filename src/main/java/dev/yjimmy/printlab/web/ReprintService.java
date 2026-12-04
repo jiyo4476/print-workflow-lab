@@ -1,5 +1,6 @@
 package dev.yjimmy.printlab.web;
 
+import dev.yjimmy.printlab.store.DocumentSelection;
 import dev.yjimmy.printlab.store.JdbcJobStore;
 import dev.yjimmy.printlab.store.ReprintKey;
 import dev.yjimmy.printlab.store.StoredDocument;
@@ -74,10 +75,14 @@ final class ReprintService {
                 return repeat(used.get(), hash, ids.size());
             }
         }
-        List<StoredDocument> docs = new ArrayList<>();
+        // One snapshot for all the documents and their siblings: see selectDocuments.
+        DocumentSelection selection = jobs.selectDocuments(List.copyOf(ids));
+        List<StoredDocument> docs = selection.documents();
+        Set<Long> found = docs.stream().map(StoredDocument::id).collect(Collectors.toSet());
         for (long id : ids) {
-            docs.add(jobs.findDocument(id).orElseThrow(
-                    () -> ApiException.notFound("there is no document with id " + id)));
+            if (!found.contains(id)) {
+                throw ApiException.notFound("there is no document with id " + id);
+            }
         }
         Set<String> sources = docs.stream().map(StoredDocument::jobId)
                 .collect(Collectors.toCollection(LinkedHashSet::new));
@@ -88,7 +93,7 @@ final class ReprintService {
         }
         String parent = sources.iterator().next();
 
-        List<StoredDocument> parentDocs = jobs.findStoredDocuments(parent);
+        List<StoredDocument> parentDocs = selection.byJob().get(parent);
         List<Path> files = new ArrayList<>();
         for (StoredDocument doc : docs) {
             Optional<Path> file = OutputFiles.locate(outputRoot, doc, parentDocs);
