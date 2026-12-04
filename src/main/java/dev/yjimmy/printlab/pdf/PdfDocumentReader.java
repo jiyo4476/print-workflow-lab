@@ -7,9 +7,11 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.Deque;
 import java.util.HashMap;
 import java.util.HashSet;
+import java.util.IdentityHashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -42,13 +44,20 @@ public final class PdfDocumentReader {
     private final PdfVersion headerVersion;
     private final PdfDictionary catalog;
     private final StreamDecoder decoder;
+    private final int maxContentBytes;
     private List<PdfPage> pages;
 
     public PdfDocumentReader(byte[] data) {
-        this(header(data), new XrefReader(data));
+        this(data, StreamDecoder.DEFAULT_MAX_DECODED_BYTES);
     }
 
-    private PdfDocumentReader(PdfVersion headerVersion, XrefReader xref) {
+    /** @param maxContentBytes the most bytes one page's joined content may be */
+    PdfDocumentReader(byte[] data, int maxContentBytes) {
+        this(header(data), new XrefReader(data), maxContentBytes);
+    }
+
+    private PdfDocumentReader(PdfVersion headerVersion, XrefReader xref, int maxContentBytes) {
+        this.maxContentBytes = maxContentBytes;
         this.headerVersion = headerVersion;
         this.xref = xref;
         this.decoder = new StreamDecoder(xref::resolve, StreamDecoder.DEFAULT_MAX_DECODED_BYTES);
@@ -69,7 +78,7 @@ public final class PdfDocumentReader {
      * {@link #revisions()} is how it is now. Each incremental update adds a revision.
      */
     public PdfDocumentReader revision(int n) {
-        return n == xref.revision() ? this : new PdfDocumentReader(headerVersion, xref.revision(n));
+        return n == xref.revision() ? this : new PdfDocumentReader(headerVersion, xref.revision(n), maxContentBytes);
     }
 
     /** How many revisions the file has: 1, plus one per incremental update. */
@@ -167,6 +176,9 @@ public final class PdfDocumentReader {
     private List<PdfPage> readPageTree() {
         List<PdfPage> found = new ArrayList<>();
         Set<PdfReference> visited = new HashSet<>();
+        // A kid can be a direct dictionary, which only its identity gives away when it recurs
+        // (through a /Kids array that is itself referenced). resolve() caches, so it does.
+        Set<PdfDictionary> nodes = Collections.newSetFromMap(new IdentityHashMap<>());
         Deque<Pending> stack = new ArrayDeque<>();
         stack.push(new Pending(catalog.get("Pages"), Map.of()));
         while (!stack.isEmpty()) {
@@ -181,6 +193,10 @@ public final class PdfDocumentReader {
             if (!(node instanceof PdfDictionary dictionary)) {
                 throw new PdfFormatException(offset, "page tree node "
                         + (reference != null ? reference : pending.node()) + " is not a dictionary: " + node);
+            }
+            if (!nodes.add(dictionary)) {
+                throw new PdfFormatException(offset,
+                        "a page tree node appears more than once in the page tree");
             }
             Map<String, PdfObject> inherited = new HashMap<>(pending.inherited());
             for (String key : INHERITABLE) {
@@ -248,21 +264,34 @@ public final class PdfDocumentReader {
     public byte[] content(PdfPage page) {
         List<PdfIndirectObject> streams = contentStreams(page);
         List<byte[]> parts = new ArrayList<>();
+        long size = 0;
         for (PdfIndirectObject stream : streams) {
-            parts.add(decode((PdfStream) stream.object()));
+            byte[] part = decode((PdfStream) stream.object());
+            size = contentSize(page, stream, size, parts.size(), part);
+            parts.add(part);
         }
-        return join(page, streams, parts);
+        return join(parts);
     }
 
-    /** {@code parts}, the page's decoded {@code streams}, joined as {@link #content} joins them. */
-    static byte[] join(PdfPage page, List<PdfIndirectObject> streams, List<byte[]> parts) {
+    /**
+     * The joined size of a page's content once {@code part}, from {@code stream}, is added to the
+     * {@code count} parts of {@code size} bytes before it. Checked after each stream, so a page
+     * that names a large stream many times fails before they're all held.
+     */
+    long contentSize(PdfPage page, PdfIndirectObject stream, long size, int count, byte[] part) {
+        long total = size + part.length + (count > 0 ? 1 : 0);
+        if (total > maxContentBytes) {
+            throw new PdfFormatException(stream.offset(), "page " + page.number()
+                    + "'s content is more than " + maxContentBytes + " bytes decoded");
+        }
+        return total;
+    }
+
+    /** {@code parts}, a page's decoded streams, joined as {@link #content} joins them. */
+    static byte[] join(List<byte[]> parts) {
         ByteArrayOutputStream joined = new ByteArrayOutputStream();
         for (int i = 0; i < parts.size(); i++) {
             byte[] part = parts.get(i);
-            if ((long) joined.size() + part.length + (i > 0 ? 1 : 0) > StreamDecoder.DEFAULT_MAX_DECODED_BYTES) {
-                throw new PdfFormatException(streams.get(i).offset(), "page " + page.number()
-                        + "'s content is more than " + StreamDecoder.DEFAULT_MAX_DECODED_BYTES + " bytes decoded");
-            }
             if (i > 0) {
                 joined.write('\n');
             }

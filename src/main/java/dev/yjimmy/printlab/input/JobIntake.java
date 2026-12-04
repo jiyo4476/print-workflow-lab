@@ -1,12 +1,17 @@
 package dev.yjimmy.printlab.input;
 
 import dev.yjimmy.printlab.steps.SetJobPropsFromTextFileStep;
+import dev.yjimmy.printlab.workflow.ErrorFolder;
 import dev.yjimmy.printlab.workflow.Job;
+import dev.yjimmy.printlab.workflow.JobSummaryWriter;
 import java.io.IOException;
 import java.nio.file.DirectoryStream;
+import java.nio.file.FileAlreadyExistsException;
 import java.nio.file.Files;
 import java.nio.file.NoSuchFileException;
 import java.nio.file.Path;
+import java.util.Map;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.Supplier;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -29,6 +34,8 @@ public final class JobIntake {
 
     private final Path workRoot;
     private final Supplier<String> ids;
+    /** The name each renamed input had in its folder, by job id, so unclaim can restore it. */
+    private final Map<String, String> originalNames = new ConcurrentHashMap<>();
 
     public JobIntake(Path workRoot) {
         this(workRoot, Job::newId);
@@ -64,13 +71,22 @@ public final class JobIntake {
         Path workDir = workRoot.resolve(id);
         Files.createDirectories(workDir);
         Path expected = SetJobPropsFromTextFileStep.ticketFor(file);
+        // The app writes these two next to the input, and would overwrite it.
+        String name = file.getFileName().toString();
+        if (name.equalsIgnoreCase(JobSummaryWriter.FILE_NAME)
+                || name.equalsIgnoreCase(ErrorFolder.ERROR_FILE_NAME)) {
+            originalNames.put(id, name);
+            name = "input-" + name;
+        }
         Path ticket = null;
         Path claimedTicket = null;
         Path input;
         try {
             ticket = findTicket(expected);
-            claimedTicket = claimJobTicket(ticket, workDir, expected.getFileName().toString());
-            input = Files.move(file, workDir.resolve(file.getFileName()));
+            claimedTicket = claimJobTicket(ticket, workDir,
+                    SetJobPropsFromTextFileStep.ticketFor(file.resolveSibling(name))
+                            .getFileName().toString());
+            input = Files.move(file, workDir.resolve(name));
         } catch (IOException | RuntimeException e) {
             try {
                 if (claimedTicket != null) {
@@ -91,16 +107,24 @@ public final class JobIntake {
      * it has one, back into {@code folder}, then removes the empty work folder. A watcher on that
      * folder picks the input up again.
      *
-     * @throws IOException if the input can't be moved back; it stays in the job's work folder
+     * @throws IOException if the input can't be moved back; it stays in the job's work folder,
+     *     and so does its ticket if another file has taken the input's name
      */
     public void unclaim(Job job, Path folder) throws IOException {
         Path input = job.inputFile();
         Path ticket = input.resolveSibling(input.getFileName() + SetJobPropsFromTextFileStep.EXTENSION);
+        // Checked before the ticket moves: a newer file of the same name must not get it.
+        Path target = folder.resolve(
+                originalNames.getOrDefault(job.id(), input.getFileName().toString()));
+        if (Files.exists(target)) {
+            throw new FileAlreadyExistsException(target.toString());
+        }
         // The ticket first: the watcher may pick the input up the moment it's back.
         if (Files.isRegularFile(ticket)) {
-            Files.move(ticket, folder.resolve(ticket.getFileName()));
+            Files.move(ticket, SetJobPropsFromTextFileStep.ticketFor(target));
         }
-        Files.move(input, folder.resolve(input.getFileName()));
+        Files.move(input, target);
+        originalNames.remove(job.id());
         try {
             Files.deleteIfExists(job.workDir());
         } catch (IOException e) {
@@ -112,7 +136,7 @@ public final class JobIntake {
      * The ticket {@code expected} names, ignoring case in its name as the watcher does (so
      * {@code run.pdf.JOBPROPS} counts on Linux too), or null if there is none.
      */
-    private static Path findTicket(Path expected) throws IOException {
+    static Path findTicket(Path expected) throws IOException {
         if (Files.isRegularFile(expected)) {
             return expected;
         }

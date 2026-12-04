@@ -1,5 +1,6 @@
 package dev.yjimmy.printlab.web;
 
+import dev.yjimmy.printlab.store.DocumentSelection;
 import dev.yjimmy.printlab.store.JdbcJobStore;
 import dev.yjimmy.printlab.store.ReprintKey;
 import dev.yjimmy.printlab.store.StoredDocument;
@@ -7,6 +8,7 @@ import dev.yjimmy.printlab.workflow.Document;
 import dev.yjimmy.printlab.workflow.Job;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.DirectoryStream;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.security.MessageDigest;
@@ -18,6 +20,8 @@ import java.util.List;
 import java.util.Optional;
 import java.util.Set;
 import java.util.stream.Collectors;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 
 /**
  * Reprints selected documents as a new child job (PRD-15, FR-1 to FR-4). The child gets copies of
@@ -31,6 +35,8 @@ import java.util.stream.Collectors;
  * repeat of the request, even after a restart, answers with that child instead of making another.
  */
 final class ReprintService {
+
+    private static final Logger log = LoggerFactory.getLogger(ReprintService.class);
 
     /** A reprint that was queued. */
     record Accepted(String jobId, String parentJobId, int documents) {}
@@ -74,10 +80,14 @@ final class ReprintService {
                 return repeat(used.get(), hash, ids.size());
             }
         }
-        List<StoredDocument> docs = new ArrayList<>();
+        // One snapshot for all the documents and their siblings: see selectDocuments.
+        DocumentSelection selection = jobs.selectDocuments(List.copyOf(ids));
+        List<StoredDocument> docs = selection.documents();
+        Set<Long> found = docs.stream().map(StoredDocument::id).collect(Collectors.toSet());
         for (long id : ids) {
-            docs.add(jobs.findDocument(id).orElseThrow(
-                    () -> ApiException.notFound("there is no document with id " + id)));
+            if (!found.contains(id)) {
+                throw ApiException.notFound("there is no document with id " + id);
+            }
         }
         Set<String> sources = docs.stream().map(StoredDocument::jobId)
                 .collect(Collectors.toCollection(LinkedHashSet::new));
@@ -88,7 +98,7 @@ final class ReprintService {
         }
         String parent = sources.iterator().next();
 
-        List<StoredDocument> parentDocs = jobs.findStoredDocuments(parent);
+        List<StoredDocument> parentDocs = selection.byJob().get(parent);
         List<Path> files = new ArrayList<>();
         for (StoredDocument doc : docs) {
             Optional<Path> file = OutputFiles.locate(outputRoot, doc, parentDocs);
@@ -99,6 +109,22 @@ final class ReprintService {
         String childId = Job.newId();
         Path workDir = workRoot.resolve(childId);
         Files.createDirectories(workDir);
+        boolean queued = false;
+        try {
+            submit(childId, workDir, parent, asked, docs, files, key, hash);
+            queued = true;
+        } finally {
+            if (!queued) {
+                // It holds copies of customer documents and no job will ever use them.
+                delete(workDir);
+            }
+        }
+        return new Accepted(childId, parent, docs.size());
+    }
+
+    /** Writes the child job into {@code workDir}, saves it and queues it. */
+    private void submit(String childId, Path workDir, String parent, String asked,
+            List<StoredDocument> docs, List<Path> files, String key, String hash) throws IOException {
         Path request = workDir.resolve(REQUEST_FILE);
         Files.writeString(request, "parentJobId=" + parent + System.lineSeparator()
                 + "documentIds=" + asked + System.lineSeparator());
@@ -124,7 +150,20 @@ final class ReprintService {
             jobs.deleteJob(childId);
             throw new ApiException(503, e.getMessage());
         }
-        return new Accepted(childId, parent, docs.size());
+    }
+
+    /** The folder and its files; a reprint's work folder has no subfolders before it runs. */
+    private static void delete(Path dir) {
+        try {
+            try (DirectoryStream<Path> files = Files.newDirectoryStream(dir)) {
+                for (Path file : files) {
+                    Files.delete(file);
+                }
+            }
+            Files.delete(dir);
+        } catch (IOException e) {
+            log.warn("Could not remove {}: {}", dir, e.toString());
+        }
     }
 
     /** The answer already given for a key, if the request is the one it was given for. */
