@@ -317,6 +317,46 @@ public class ActionsApiTest extends ApiTestBase {
     }
 
     @Test
+    public void aPendingRetryIsRefusedWithoutReadingTheStoredJob() throws Exception {
+        // The stored state may be from before the pending retry finished, so it must not be
+        // read first. With the row gone, reading it first would answer 404.
+        failedJob("job-race");
+        runner.runAtOnce = false;
+        assertThat(post("/api/jobs/job-race/retry").statusCode()).isEqualTo(202);
+        store.deleteJob("job-race");
+
+        var second = post("/api/jobs/job-race/retry");
+
+        assertThat(second.statusCode()).isEqualTo(409);
+        assertThat(second.body()).contains("already running");
+    }
+
+    @Test
+    public void retryWhileTheAppIsStoppingIs503() throws Exception {
+        failedJob("job-stop");
+        runner.refuseToStart = true;
+
+        var response = post("/api/jobs/job-stop/retry");
+
+        assertThat(response.statusCode()).isEqualTo(503);
+        assertThat(response.body()).contains("the app is stopping");
+    }
+
+    @Test
+    public void aTicketLeftInTheErrorFolderIsMovedBackNotDeleted() throws Exception {
+        failedJob("job-ticket");
+        Path workDir = tmp.resolve("work").resolve("job-ticket");
+        Path errorJob = tmp.resolve("error").resolve("job-ticket");
+        // An earlier retry moved the input back but couldn't move the ticket.
+        Files.move(errorJob.resolve("job-ticket-in.pdf"), workDir.resolve("job-ticket-in.pdf"));
+        Files.writeString(errorJob.resolve("job-ticket-in.pdf.jobprops"), "customer=ACME");
+
+        assertThat(post("/api/jobs/job-ticket/retry").statusCode()).isEqualTo(202);
+
+        assertThat(workDir.resolve("job-ticket-in.pdf.jobprops")).hasContent("customer=ACME");
+    }
+
+    @Test
     public void retryMovesTheInputBackFromTheErrorFolder() throws Exception {
         failedJob("job-move");
         Path input = tmp.resolve("work").resolve("job-move").resolve("job-move-in.pdf");
