@@ -7,6 +7,7 @@ import static org.junit.Assert.assertThrows;
 import static org.junit.Assert.assertTrue;
 
 import dev.yjimmy.printlab.workflow.Job;
+import java.io.IOException;
 import java.nio.file.FileAlreadyExistsException;
 import java.nio.file.Files;
 import java.nio.file.NoSuchFileException;
@@ -120,6 +121,22 @@ public class JobIntakeTest {
         assertEquals("ticket back", "customer=ACME",
                 Files.readString(hot.resolve("run.pdf.jobprops")));
         assertFalse("work folder removed", Files.exists(job.workDir()));
+    }
+
+    @Test
+    public void unclaimMovesNothingWhenAnotherFileHasTakenTheName() throws Exception {
+        Path hot = Files.createDirectories(tmp.getRoot().toPath().resolve("hot"));
+        Files.writeString(hot.resolve("run.pdf.jobprops"), "customer=ACME");
+        Path file = Files.writeString(hot.resolve("run.pdf"), "pdf");
+        JobIntake intake = new JobIntake(tmp.getRoot().toPath().resolve("work"));
+        Job job = intake.claim(file);
+        Files.writeString(file, "a newer file with no ticket");
+
+        assertThrows(IOException.class, () -> intake.unclaim(job, hot));
+
+        assertFalse("the new file must not get the old ticket",
+                Files.exists(hot.resolve("run.pdf.jobprops")));
+        assertEquals("input kept", "pdf", Files.readString(job.inputFile()));
     }
 
     @Test
