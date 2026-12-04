@@ -97,6 +97,10 @@ public class MarkReprintStepTest {
         job.documents().add(new Document(1, original, Map.of(), 1));
         new MarkReprintStep(Map.of()).execute(job);
         float[] byDefault = markStart(job.documents().get(0).file());
+        assertThat(byDefault[0]).as("x, right-aligned: 8.5 in page less 2.5 in")
+                .isCloseTo(432f, within(0.1f));
+        assertThat(byDefault[1]).as("baseline, 0.2 inch plus the 12 pt size down")
+                .isCloseTo(26.4f, within(0.1f));
         job.documents().set(0, new Document(1, original, Map.of(), 1));
 
         new MarkReprintStep(Map.<String, Object>of("mark", "overlay")).execute(job);
@@ -222,6 +226,25 @@ public class MarkReprintStepTest {
         dev.yjimmy.printlab.afp.OverlayWriter.Placement placement = firstPlacement(marked);
         assertThat(placement.x()).as("x, 2 inches in").isEqualTo(2880);
         assertThat(placement.y()).as("y, 3 inches down").isEqualTo(4320);
+    }
+
+    @Test
+    public void afpTextStyleWithoutPositionUsesTheRightAlignedDefault() throws Exception {
+        Path afp = afpFile(tmp.resolve("a.afp"));
+        job.documents().add(new Document(1, afp, Map.of(), 1));
+        job.properties().put("parentJobId", "job-parent");
+        java.io.ByteArrayOutputStream expected = new java.io.ByteArrayOutputStream();
+        try (java.io.InputStream in = Files.newInputStream(afp)) {
+            dev.yjimmy.printlab.afp.AfpReprintMark.mark(in, expected, "job-parent", "REPRINT",
+                    dev.yjimmy.printlab.afp.AfpReprintMark.Position.DEFAULT,
+                    dev.yjimmy.printlab.afp.AfpReprintMark.Style.TEXT);
+        }
+
+        new MarkReprintStep(Map.of()).execute(job);
+
+        assertThat(Files.readAllBytes(job.documents().get(0).file()))
+                .as("the text mark at Position.DEFAULT, not the overlay default")
+                .isEqualTo(expected.toByteArray());
     }
 
     @Test

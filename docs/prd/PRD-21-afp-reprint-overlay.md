@@ -77,7 +77,9 @@ referenced from every page with `MPO` and `IPO`. The reprint step can then use e
   1 inch in from the top-left corner, clear of the statement's text (the text mark keeps its
   right-aligned default).
 - **FR-4** `mark: text` (the default) keeps PRD-15's
-  behavior; `mark: overlay` uses FR-1 to FR-3. The `Reprint` TLE is added either way.
+  behavior; `mark: overlay` uses FR-1 to FR-3. The `Reprint` TLE is added either way. `mark`
+  affects AFP only: PDF marks keep their own default position (right-aligned at the top)
+  whatever `mark` says, and an explicit `position` applies to both formats.
 - **FR-5** `dump-afp` shows the overlay name and position for `MPO` and `IPO`, and the resource
   type for `BRS`.
 - **FR-6** `SplitAfp` (PRD-05) keeps copying the inline resource group into every split
@@ -115,6 +117,10 @@ referenced from every page with `MPO` and `IPO`. The reprint step can then use e
 - Unit — `ReprintOverlayTest.dumpShowsOverlayNameAndPositionForMpoAndIpo` (the dump test lives
   here, next to the overlay tests, not in `DumpAfpTest`)
 - Unit — `MarkReprintStepTest.afpDocumentWithOverlayStyleGetsTheReprintOverlayOnEveryPage`
+- Unit — `MarkReprintStepTest.overlayStyleDoesNotMoveThePdfMark`,
+  `explicitPositionPlacesThePdfMarkWhateverTheStyle`,
+  `afpTextStyleWithoutPositionUsesTheRightAlignedDefault` (`mark` doesn't leak into PDF marks,
+  and each format keeps its own default)
 - Unit — `SplitAfpStepTest.overlayInResourceGroupSurvivesSplit` (each split document keeps the
   overlay and its placements)
 - Manual: open a reprinted AFP document in Papyrus AFP Viewer with each `mark` setting, and

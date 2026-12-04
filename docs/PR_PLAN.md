@@ -870,8 +870,9 @@ referenced from every page ([PRD-21](prd/PRD-21-afp-reprint-overlay.md), Q-07).
 
 - `OverlayWriter`: a `BRS`/`BMO … EMO`/`ERS` resource in the document's inline resource group,
   created if missing, added to if present, never duplicated.
-- `MPO` in each page's environment group and `IPO` after it, at the same position as PR 15's
-  mark. Both are decoded by `dump-afp`.
+- `MPO` in each page's environment group and `IPO` after it, placed by the same `position` param
+  as PR 15's mark; left out, the overlay sits 1 inch in from the top-left corner, while the text
+  mark keeps its right-aligned default. Both are decoded by `dump-afp`.
 - A `mark: text | overlay` param on the reprint step; the default stays `text` until the overlay
   is checked in a viewer. The `Reprint` TLE is added either way.
 - Medium overlays (form definitions) are out of scope, but the difference is a design note.
