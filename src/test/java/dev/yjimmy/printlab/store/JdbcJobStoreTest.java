@@ -16,6 +16,7 @@ import java.nio.file.Path;
 import java.sql.Connection;
 import java.sql.ResultSet;
 import java.sql.Statement;
+import java.util.List;
 import java.util.Map;
 import org.junit.Before;
 import org.junit.Rule;
@@ -89,6 +90,19 @@ public class JdbcJobStoreTest {
         assertThat(documentRows()).isZero();
         assertThat(store.findJob(job.id()).orElseThrow().summary().properties())
                 .containsEntry("pageCount", "3");
+    }
+
+    @Test
+    public void selectedDocumentsComeWithTheirJobsDocuments() throws Exception {
+        job.documents().add(new Document(2, null, Map.of("accountNumber", "222"), 2));
+        store.save(job);
+        long second = store.findStoredDocuments(job.id()).get(1).id();
+
+        DocumentSelection selection = store.selectDocuments(List.of(second, second + 1000));
+
+        assertThat(selection.documents()).extracting(StoredDocument::id).containsExactly(second);
+        assertThat(selection.byJob().get(job.id())).hasSize(2)
+                .extracting(StoredDocument::id).contains(second);
     }
 
     @Test

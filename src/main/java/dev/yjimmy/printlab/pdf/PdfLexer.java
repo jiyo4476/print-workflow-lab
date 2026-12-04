@@ -71,7 +71,10 @@ public final class PdfLexer {
         return text.toString();
     }
 
-    private static final Pattern NUMBER = Pattern.compile("[+-]?(\\d+\\.?\\d*|\\.\\d+)");
+    /** Possessive, so a run of digits that doesn't match fails in one pass. */
+    private static final Pattern NUMBER = Pattern.compile("[+-]?(\\d++(\\.\\d*+)?|\\.\\d++)");
+    /** No real number comes near this, and BigDecimal takes quadratic time in the length. */
+    private static final int MAX_NUMBER_LENGTH = 1000;
 
     private final byte[] data;
     private int pos;
@@ -203,6 +206,10 @@ public final class PdfLexer {
         boolean numeric = first == '+' || first == '-' || first == '.' || (first >= '0' && first <= '9');
         if (!numeric) {
             return new Token(Kind.KEYWORD, start, null, text);
+        }
+        if (text.length() > MAX_NUMBER_LENGTH) {
+            throw new PdfFormatException(start, "a number of " + text.length()
+                    + " characters is too long");
         }
         if (!NUMBER.matcher(text).matches()) {
             throw new PdfFormatException(start, "malformed number '" + text + "'");

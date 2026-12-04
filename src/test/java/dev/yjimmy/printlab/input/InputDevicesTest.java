@@ -14,6 +14,7 @@ import dev.yjimmy.printlab.workflow.Job;
 import dev.yjimmy.printlab.workflow.JobState;
 import dev.yjimmy.printlab.workflow.StepRegistry;
 import dev.yjimmy.printlab.workflow.WorkflowDefinition;
+import dev.yjimmy.printlab.workflow.WorkflowEngine;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -23,6 +24,7 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.BlockingQueue;
+import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.LinkedBlockingQueue;
 import java.util.concurrent.TimeUnit;
 import org.junit.After;
@@ -192,6 +194,71 @@ public class InputDevicesTest {
             assertThat(left).as("job folders left in work/").isEmpty();
         }
         assertThat(done).as("jobs run").isEmpty();
+    }
+
+    /** Devices whose only step sleeps until interrupted, so later jobs stay queued. */
+    private InputDevice stuckDevice(CountDownLatch started) throws Exception {
+        InputDevice pdf = device("pdf-statements", "*.pdf", "statements");
+        StepRegistry registry = new StepRegistry();
+        registry.register("Sleep", params -> job -> {
+            started.countDown();
+            new CountDownLatch(1).await();
+        });
+        devices = new InputDevices(List.of(pdf),
+                file -> TestWorkflows.of(TestWorkflows.step("sleep", "Sleep")), registry,
+                root.resolve("work"), root.resolve("error"), TickingClock.oneSecondTicks(),
+                done::add, Duration.ofMillis(10), Duration.ofMillis(100));
+        Files.createDirectories(pdf.folder());
+        return pdf;
+    }
+
+    @Test
+    public void jobsStillQueuedAtCloseGoBackToTheirFolder() throws Exception {
+        CountDownLatch started = new CountDownLatch(1);
+        InputDevice pdf = stuckDevice(started);
+        devices.receive("pdf-statements", Files.writeString(pdf.folder().resolve("a.pdf"), "a"));
+        Files.writeString(pdf.folder().resolve("b.pdf.jobprops"), "customer=ACME Bank");
+        devices.receive("pdf-statements", Files.writeString(pdf.folder().resolve("b.pdf"), "b"));
+        devices.receive("pdf-statements", Files.writeString(pdf.folder().resolve("c.pdf"), "c"));
+        assertThat(started.await(WAIT_SECONDS, TimeUnit.SECONDS)).isTrue();
+
+        devices.close(Duration.ofMillis(50));
+
+        assertThat(pdf.folder().resolve("b.pdf")).exists();
+        assertThat(pdf.folder().resolve("b.pdf.jobprops")).exists();
+        assertThat(pdf.folder().resolve("c.pdf")).exists();
+        assertThat(pdf.folder().resolve("a.pdf")).as("the running job failed").doesNotExist();
+        try (var left = Files.list(root.resolve("work"))) {
+            assertThat(left).as("only the job that ran keeps a work folder").hasSize(1);
+        }
+    }
+
+    @Test
+    public void aSubmittedJobStillQueuedAtCloseFailsIntoTheErrorFolder() throws Exception {
+        CountDownLatch started = new CountDownLatch(1);
+        InputDevice pdf = stuckDevice(started);
+        devices.receive("pdf-statements", Files.writeString(pdf.folder().resolve("a.pdf"), "a"));
+        assertThat(started.await(WAIT_SECONDS, TimeUnit.SECONDS)).isTrue();
+        Job queued = job();
+        CountDownLatch finished = new CountDownLatch(1);
+        devices.submit(queued, new WorkflowEngine(
+                TestWorkflows.of(TestWorkflows.step("sleep", "Sleep")), sleepless(),
+                root.resolve("error"), TickingClock.oneSecondTicks()), finished::countDown);
+
+        devices.close(Duration.ofMillis(50));
+
+        assertEquals("state", JobState.ERROR, queued.state());
+        // A submitted job has no step or device recorded, so a retry of it would be refused.
+        assertThat(queued.errorMessage()).contains("stopped before")
+                .contains("reprint the documents again").doesNotContain("retry");
+        assertThat(root.resolve("error").resolve(queued.id()).resolve("error.txt")).exists();
+        assertEquals("done ran", 0, finished.getCount());
+    }
+
+    private static StepRegistry sleepless() {
+        StepRegistry registry = new StepRegistry();
+        registry.register("Sleep", params -> job -> { });
+        return registry;
     }
 
     @Test

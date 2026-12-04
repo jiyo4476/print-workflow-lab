@@ -1,6 +1,7 @@
 package dev.yjimmy.printlab.web;
 
 import com.fasterxml.jackson.databind.JsonNode;
+import dev.yjimmy.printlab.store.DocumentSelection;
 import dev.yjimmy.printlab.store.DocumentPage;
 import dev.yjimmy.printlab.store.DocumentSearch;
 import dev.yjimmy.printlab.store.JdbcJobStore;
@@ -168,9 +169,13 @@ public class DocumentsServlet extends JsonServlet {
 
     /** The document's file in the output folder, or a 404 if it isn't there. */
     private static Path locate(JdbcJobStore jobs, Path outputRoot, long id) throws IOException {
-        StoredDocument doc = document(jobs, id);
+        DocumentSelection selection = jobs.selectDocuments(List.of(id));
+        if (selection.documents().isEmpty()) {
+            throw ApiException.notFound("there is no document with id " + id);
+        }
+        StoredDocument doc = selection.documents().get(0);
         Optional<Path> file = OutputFiles.locate(outputRoot, doc,
-                jobs.findStoredDocuments(doc.jobId()));
+                selection.byJob().get(doc.jobId()));
         return file.orElseThrow(() -> ApiException.notFound(
                 "document " + id + " has no file in the output folder"));
     }

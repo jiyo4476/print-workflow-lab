@@ -114,6 +114,20 @@ public class PngPredictorTest {
                     () -> PngPredictor.decode(bytes(0), 32, 16, Integer.MAX_VALUE));
         }
 
+        @Test
+        public void parametersThatWouldNeedAHugeRowFail() {
+            int max = Integer.MAX_VALUE;
+            int[][] bad = {{1, 8, 2_000_000_000}, {max, max, 3}, {max, max, 7},
+                    {1 << 30, 8, max}, {1, 7, 4}, {1000, 8, 4}};
+            for (int[] p : bad) {
+                IllegalArgumentException e = assertThrows(Arrays.toString(p),
+                        IllegalArgumentException.class,
+                        () -> PngPredictor.decode(bytes(0, 1), p[0], p[1], p[2]));
+
+                assertThat(e.getMessage()).contains("no valid row length");
+            }
+        }
+
         /** Random rows filtered with random types decode back, for several pixel sizes. */
         @Test
         public void randomRowsRoundTripForEveryFilterAndPixelSize() {
