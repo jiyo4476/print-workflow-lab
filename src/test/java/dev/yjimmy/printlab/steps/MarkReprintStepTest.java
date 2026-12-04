@@ -426,6 +426,70 @@ public class MarkReprintStepTest {
         assertThat(pageTexts(job.documents().get(1).file())[0]).containsOnlyOnce("REPRINT");
     }
 
+    /** A one-page PDF {@code points} wide and high. */
+    private static Path squarePdf(Path file, float points) throws IOException {
+        try (PDDocument doc = new PDDocument()) {
+            PDPage page = new PDPage();
+            page.setCropBox(new org.apache.pdfbox.pdmodel.common.PDRectangle(points, points));
+            doc.addPage(page);
+            doc.save(file.toFile());
+        }
+        return file;
+    }
+
+    @Test
+    public void defaultPositionOnAPageTooNarrowForItFailsSayingSo() throws Exception {
+        job.documents().add(new Document(1, squarePdf(tmp.resolve("a.pdf"), 100), Map.of(), 1));
+
+        IllegalStateException e = assertThrows(IllegalStateException.class,
+                () -> new MarkReprintStep(Map.of()).execute(job));
+
+        assertThat(e.getMessage()).contains("default position").contains("falls off the page");
+    }
+
+    @Test
+    public void markStartingOnTheRightOrBottomEdgeIsOffThePage() throws Exception {
+        job.documents().add(new Document(1, squarePdf(tmp.resolve("a.pdf"), 72), Map.of(), 1));
+
+        for (List<String> position : List.of(List.of("1", "0.5"), List.of("0.5", "1"))) {
+            IllegalStateException e = assertThrows(position.toString(),
+                    IllegalStateException.class,
+                    () -> new MarkReprintStep(Map.<String, Object>of("position", position))
+                            .execute(job));
+
+            assertThat(e.getMessage()).contains("falls off the page")
+                    .doesNotContain("default position");
+        }
+    }
+
+    @Test
+    public void markStartingJustInsideTheEdgesIsAccepted() throws Exception {
+        Path original = squarePdf(tmp.resolve("a.pdf"), 72);
+        job.documents().add(new Document(1, original, Map.of(), 1));
+
+        new MarkReprintStep(Map.<String, Object>of("position", List.of("0.99", "0.99")))
+                .execute(job);
+
+        assertThat(job.documents().get(0).file()).isNotEqualTo(original);
+    }
+
+    @Test
+    public void failureOnALaterDocumentLeavesNoCopyOfAnEarlierOne() throws Exception {
+        Path first = pdf(tmp.resolve("a.pdf"), 1);
+        job.documents().add(new Document(1, first, Map.of(), 1));
+        job.documents().add(new Document(2, squarePdf(tmp.resolve("b.pdf"), 200), Map.of(), 2));
+
+        IllegalStateException e = assertThrows(IllegalStateException.class,
+                () -> new MarkReprintStep(Map.<String, Object>of("position",
+                        List.of("4", "1"))).execute(job));
+
+        assertThat(e.getMessage()).contains("document 2");
+        assertThat(job.documents().get(0).file()).isEqualTo(first);
+        try (var files = Files.list(job.workDir().resolve("reprint"))) {
+            assertThat(files.toList()).as("no marked copy is left behind").isEmpty();
+        }
+    }
+
     @Test
     public void positionMustBeTwoNonNegativeNumbers() {
         assertThrows(IllegalArgumentException.class,

@@ -41,8 +41,11 @@ import org.apache.pdfbox.pdmodel.font.Standard14Fonts;
  * {@code mark} picks how AFP pages are marked: {@code text} (default, PRD-15) or {@code overlay}
  * (PRD-21, a page overlay defined once in the document). It doesn't change PDF marks.
  *
- * <p>A {@code position} must be finite. A PDF mark whose start point falls off a page fails the
- * job ("falls off the page"), as an AFP one does, rather than drawing where nobody can see it.
+ * <p>A {@code position} must be finite. A mark whose start point falls off a page fails the job
+ * ("falls off the page") rather than drawing where nobody can see it, and no marked copy is kept.
+ * PDF and AFP apply the same kind of rule (AFP rounds to its page units first). The text's width
+ * isn't checked. The default PDF position doesn't fit a page narrower than
+ * {@value AfpReprintMark#RIGHT_MARGIN_INCHES} inches, so such a page fails the job too.
  */
 public final class MarkReprintStep implements Step {
 
@@ -123,8 +126,14 @@ public final class MarkReprintStep implements Step {
         // Mark everything first, then swap the marked copies in, so a failure leaves the job's
         // documents as they were.
         List<Document> marked = new ArrayList<>();
-        for (Document doc : job.documents()) {
-            marked.add(mark(job, doc));
+        List<Path> written = new ArrayList<>();
+        try {
+            for (Document doc : job.documents()) {
+                marked.add(mark(job, doc, written));
+            }
+        } catch (IOException | RuntimeException e) {
+            delete(written, e);
+            throw e;
         }
         List<Document> documents = job.documents();
         for (int i = 0; i < documents.size(); i++) {
@@ -132,7 +141,19 @@ public final class MarkReprintStep implements Step {
         }
     }
 
-    private Document mark(Job job, Document doc) throws IOException {
+    /** Deletes the copies a failed run wrote; a delete that fails never hides why it failed. */
+    private static void delete(List<Path> files, Exception cause) {
+        for (Path file : files) {
+            try {
+                Files.deleteIfExists(file);
+            } catch (IOException e) {
+                cause.addSuppressed(e);
+            }
+        }
+    }
+
+    /** Marks one document, adding the file it creates to {@code written} before filling it. */
+    private Document mark(Job job, Document doc, List<Path> written) throws IOException {
         if (doc.property(MARKED) != null) {
             return doc;
         }
@@ -144,15 +165,11 @@ public final class MarkReprintStep implements Step {
         Path dir = job.workDir().resolve("reprint");
         Files.createDirectories(dir);
         Path out = Files.createTempFile(dir, String.format("%05d-", doc.sequence()), extension);
-        try {
-            if (extension.equals(".pdf")) {
-                markPdf(doc, out);
-            } else {
-                markAfp(job, doc, out);
-            }
-        } catch (IOException | RuntimeException e) {
-            Files.deleteIfExists(out); // a failed mark leaves no half-written copy
-            throw e;
+        written.add(out);
+        if (extension.equals(".pdf")) {
+            markPdf(doc, out);
+        } else {
+            markAfp(job, doc, out);
         }
         Document result = new Document(doc.sequence(), out, doc.properties(), doc.inputSequence());
         result.properties().put(MARKED, "yes");
@@ -169,8 +186,10 @@ public final class MarkReprintStep implements Step {
                 PDRectangle box = page.getCropBox();
                 if (origin[0] < 0 || origin[0] >= box.getWidth()
                         || origin[1] < 0 || origin[1] >= box.getHeight()) {
+                    // Only the default has no x, and then there is no configured value to blame.
+                    String where = pdfPosition.x() == null ? "the default position" : "position";
                     throw new IllegalStateException("the reprint mark on page " + number
-                            + " of document " + doc.sequence() + " at ("
+                            + " of document " + doc.sequence() + " at " + where + " ("
                             + origin[0] / POINTS_PER_INCH + ", " + origin[1] / POINTS_PER_INCH
                             + ") inches falls off the page");
                 }
