@@ -36,7 +36,8 @@ import org.apache.pdfbox.pdmodel.font.Standard14Fonts;
  * <p>Params: {@code text} (default {@code REPRINT}); {@code size} in points for the PDF mark
  * (default 12); {@code position} as {@code [x, y]} in inches from the top-left of the page. Left
  * out, the position is right-aligned, {@value AfpReprintMark#DEFAULT_TOP_INCHES} inch from the
- * top. With {@code mark: overlay} the default is 1 inch in from the top-left corner instead.
+ * top, except for AFP pages with {@code mark: overlay}, where it is 1 inch in from the top-left
+ * corner.
  * {@code mark} picks how AFP pages are marked: {@code text} (default, PRD-15) or {@code overlay}
  * (PRD-21, a page overlay defined once in the document). It doesn't change PDF marks.
  */
@@ -51,7 +52,8 @@ public final class MarkReprintStep implements Step {
 
     private final String text;
     private final double size;
-    private final AfpReprintMark.Position position;
+    private final AfpReprintMark.Position pdfPosition;
+    private final AfpReprintMark.Position afpPosition;
     private final AfpReprintMark.Style style;
 
     public MarkReprintStep(Map<String, Object> rawParams) {
@@ -64,7 +66,8 @@ public final class MarkReprintStep implements Step {
         this.style = style(params.string("mark", "text"));
         List<String> items = params.optionalStringList("position");
         if (items.isEmpty()) {
-            this.position = style == AfpReprintMark.Style.OVERLAY
+            this.pdfPosition = AfpReprintMark.Position.DEFAULT;
+            this.afpPosition = style == AfpReprintMark.Style.OVERLAY
                     ? AfpReprintMark.Position.OVERLAY_DEFAULT
                     : AfpReprintMark.Position.DEFAULT;
             return;
@@ -78,7 +81,8 @@ public final class MarkReprintStep implements Step {
         if (x < 0 || y < 0) {
             throw new IllegalArgumentException("Step param 'position' must not be negative");
         }
-        this.position = new AfpReprintMark.Position(x, y);
+        this.pdfPosition = new AfpReprintMark.Position(x, y);
+        this.afpPosition = pdfPosition;
     }
 
     private static AfpReprintMark.Style style(String mark) {
@@ -152,11 +156,11 @@ public final class MarkReprintStep implements Step {
     /** Draws the mark on one PDF page, at the configured position from its top-left corner. */
     private void stampPdf(PDDocument pdf, PDPage page) throws IOException {
         PDRectangle box = page.getCropBox();
-        double xInches = position.x() != null ? position.x()
+        double xInches = pdfPosition.x() != null ? pdfPosition.x()
                 : box.getWidth() / POINTS_PER_INCH - AfpReprintMark.RIGHT_MARGIN_INCHES;
         // PDF's origin is bottom-left; the position is measured from the top-left.
         double left = box.getLowerLeftX() + xInches * POINTS_PER_INCH;
-        double baseline = box.getUpperRightY() - position.y() * POINTS_PER_INCH - size;
+        double baseline = box.getUpperRightY() - pdfPosition.y() * POINTS_PER_INCH - size;
         try (PDPageContentStream content = new PDPageContentStream(pdf, page,
                 PDPageContentStream.AppendMode.APPEND, true, true)) {
             content.beginText();
@@ -177,7 +181,7 @@ public final class MarkReprintStep implements Step {
         }
         try (InputStream in = new BufferedInputStream(Files.newInputStream(doc.file()));
              OutputStream out2 = new BufferedOutputStream(Files.newOutputStream(out))) {
-            AfpReprintMark.mark(in, out2, parent, text, position, style);
+            AfpReprintMark.mark(in, out2, parent, text, afpPosition, style);
         }
     }
 
