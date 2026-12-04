@@ -1,6 +1,7 @@
 package dev.yjimmy.printlab.steps;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.within;
 import static org.junit.Assert.assertThrows;
 
 import dev.yjimmy.printlab.testsupport.TestJobs;
@@ -19,6 +20,7 @@ import org.apache.pdfbox.pdmodel.PDPageContentStream;
 import org.apache.pdfbox.pdmodel.font.PDType1Font;
 import org.apache.pdfbox.pdmodel.font.Standard14Fonts;
 import org.apache.pdfbox.text.PDFTextStripper;
+import org.apache.pdfbox.text.TextPosition;
 import org.junit.Before;
 import org.junit.Rule;
 import org.junit.Test;
@@ -87,6 +89,50 @@ public class MarkReprintStepTest {
             assertThat(count(page, "REPRINT")).as("one mark per page").isEqualTo(1);
             assertThat(page).contains("statement body");
         }
+    }
+
+    @Test
+    public void overlayStyleDoesNotMoveThePdfMark() throws Exception {
+        Path original = pdf(tmp.resolve("a.pdf"), 1);
+        job.documents().add(new Document(1, original, Map.of(), 1));
+        new MarkReprintStep(Map.of()).execute(job);
+        float[] byDefault = markStart(job.documents().get(0).file());
+        job.documents().set(0, new Document(1, original, Map.of(), 1));
+
+        new MarkReprintStep(Map.<String, Object>of("mark", "overlay")).execute(job);
+
+        assertThat(markStart(job.documents().get(0).file())).containsExactly(byDefault);
+    }
+
+    @Test
+    public void explicitPositionPlacesThePdfMarkWhateverTheStyle() throws Exception {
+        job.documents().add(new Document(1, pdf(tmp.resolve("a.pdf"), 1), Map.of(), 1));
+
+        new MarkReprintStep(Map.<String, Object>of("mark", "overlay",
+                "position", List.of("2", "3"))).execute(job);
+
+        float[] start = markStart(job.documents().get(0).file());
+        assertThat(start[0]).as("x, 2 inches in").isCloseTo(144f, within(0.1f));
+        assertThat(start[1]).as("baseline, 3 inches plus the 12 pt size down")
+                .isCloseTo(228f, within(0.1f));
+    }
+
+    /** Where the mark's first glyph starts: x and baseline y in points from the top-left. */
+    private static float[] markStart(Path file) throws IOException {
+        List<float[]> starts = new ArrayList<>();
+        try (PDDocument doc = Loader.loadPDF(file.toFile())) {
+            new PDFTextStripper() {
+                @Override
+                protected void writeString(String text, List<TextPosition> positions) {
+                    if (text.startsWith("REPRINT")) {
+                        starts.add(new float[] {positions.get(0).getXDirAdj(),
+                                positions.get(0).getYDirAdj()});
+                    }
+                }
+            }.getText(doc);
+        }
+        assertThat(starts).as("one mark").hasSize(1);
+        return starts.get(0);
     }
 
     @Test
