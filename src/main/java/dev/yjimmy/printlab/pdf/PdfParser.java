@@ -60,6 +60,21 @@ public final class PdfParser {
         this.maxItems = maxItems;
     }
 
+    private int totalItemsLeft = Integer.MAX_VALUE;
+    private int maxTotalItems = Integer.MAX_VALUE;
+
+    /** Fails past {@code max} array items and dictionary entries in all, however they're nested. */
+    void limitTotalItems(int max) {
+        maxTotalItems = max;
+        totalItemsLeft = max;
+    }
+
+    private void countItem(Token start) {
+        if (totalItemsLeft-- == 0) {
+            throw new PdfFormatException(start.offset(), "object has more than " + maxTotalItems + " items");
+        }
+    }
+
     /** Where the next token is read from. */
     public int position() {
         return pushedBack.isEmpty() ? lexer.position() : pushedBack.peekFirst().offset();
@@ -171,6 +186,7 @@ public final class PdfParser {
             if (items.size() == maxItems) {
                 throw new PdfFormatException(start.offset(), "array has more than " + maxItems + " items");
             }
+            countItem(start);
             items.add(parseObject(token));
         }
     }
@@ -198,6 +214,7 @@ public final class PdfParser {
             if (entries.size() == maxItems && !entries.containsKey(name.name())) {
                 throw new PdfFormatException(start.offset(), "dictionary has more than " + maxItems + " entries");
             }
+            countItem(start);
             entries.put(name.name(), parseObject(value));
         }
     }

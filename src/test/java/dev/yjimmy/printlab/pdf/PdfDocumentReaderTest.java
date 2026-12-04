@@ -159,6 +159,20 @@ public class PdfDocumentReaderTest {
         assertThat(e.getMessage()).contains("object 2 0 R appears more than once in the page tree");
     }
 
+    @Test(timeout = 10_000)
+    public void pageTreeLoopThroughADirectDictionaryFails() {
+        // The kid isn't a reference, so only the node itself shows it has been seen before.
+        PdfDocumentReader pdf = new PdfDocumentReader(new PdfBytes("1.4")
+                .object(1, "<< /Type /Catalog /Pages 2 0 R >>")
+                .object(2, "<< /Type /Pages /Kids 3 0 R /Count 1 >>")
+                .object(3, "[ << /Type /Pages /Kids 3 0 R >> ]")
+                .build("/Root 1 0 R"));
+
+        PdfFormatException e = assertThrows(PdfFormatException.class, pdf::pages);
+
+        assertThat(e.getMessage()).contains("appears more than once in the page tree");
+    }
+
     @Test
     public void badPageTreeNodesFail() {
         assertThat(assertThrows(PdfFormatException.class, () -> new PdfDocumentReader(new PdfBytes("1.4")

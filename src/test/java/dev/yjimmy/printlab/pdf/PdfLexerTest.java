@@ -289,4 +289,17 @@ public class PdfLexerTest {
             assertThrows(PdfFormatException.class, () -> lexer.seek(-1));
         }
     }
+
+    /** Number scanning must not take quadratic time or print the whole token back. */
+    public static class LongNumbers {
+
+        @Test(timeout = 10_000)
+        public void aLongRunOfDigitsFailsQuickly() {
+            for (String bad : List.of("1".repeat(500_000) + "x", "1".repeat(500_000))) {
+                PdfFormatException e = assertThrows(PdfFormatException.class, () -> lex(bad));
+
+                assertThat(e.getMessage()).contains("number").hasSizeLessThan(300);
+            }
+        }
+    }
 }

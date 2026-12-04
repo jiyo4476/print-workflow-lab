@@ -114,6 +114,11 @@ common production surprise: a "small edit" that leaves the old content still ins
 - A section or object stream may list at most 8,388,607 objects, PDF's own limit (Annex C.2).
   Found in review: a 20 KB stream can inflate to 20 MB of 1-byte rows (`/W [1 0 0]`), which
   would be 20 million entries; up to the 256 MiB decode cap it would exhaust memory (NFR-3).
+- Per-section caps don't bound a file with many of them, so a reader also has totals: all
+  sections together may have 8,388,607 entries, all object streams together may decode to
+  256 MiB, one object in an object stream may have 1,000,000 array items and dictionary entries,
+  and a page's content is checked against its 256 MiB cap after each stream. An `/XRefStm` that
+  several sections name is read once.
 - A linearized file ("fast web view") has a second cross-reference section for its first page
   even if it was never edited, so it reports two revisions. Its entries merge like any other's,
   so objects resolve correctly; telling linearization apart from an edit (the `/Linearized`
