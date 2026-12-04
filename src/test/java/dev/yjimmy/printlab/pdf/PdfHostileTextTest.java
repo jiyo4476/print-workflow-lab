@@ -50,6 +50,21 @@ public class PdfHostileTextTest {
     }
 
     @Test
+    public void fontNamesInIssuesStayReadableWithoutTheirControlCharacters() {
+        byte[] pdf = new PdfBytes("1.4")
+                .object(1, CATALOG)
+                .object(2, "<< /Type /Pages /Kids [3 0 R] /Count 1 >>")
+                .object(3, "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << /Font"
+                        + " << /A << /Subtype /TrueType /BaseFont /Times#20New#20Roman >>"
+                        + " /B << /Subtype /TrueType /BaseFont /Caf#E9#1B#9B >> >> >> >>")
+                .build("/Root 1 0 R");
+        List<String> issues = new PreflightChecker(new PreflightChecker.Settings(new PdfVersion(2, 0), true,
+                List.of(PreflightChecker.PageSize.named("letter")), 1.0, false)).issues(new PdfDocumentReader(pdf));
+        assertThat(issues).contains("page 1: font Times New Roman not embedded",
+                "page 1: font Caf" + (char) 0xE9 + "#1B#9B not embedded");
+    }
+
+    @Test
     public void lexerMessagesEscapeTheBytesTheyQuote() {
         for (String bad : new String[] {"1" + ESC, "<" + ESC + ">"}) {
             assertThatThrownBy(() -> new PdfLexer(ascii(bad)).next())

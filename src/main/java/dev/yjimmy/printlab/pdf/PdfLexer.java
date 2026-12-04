@@ -71,6 +71,26 @@ public final class PdfLexer {
         return text.toString();
     }
 
+    /**
+     * A name as it can be shown in a sentence: spaces and letters stay as they are, and only
+     * characters that could drive a terminal or reorder the text (control, format, line and
+     * paragraph separators) are written {@code #xx}.
+     */
+    static String readable(String name) {
+        StringBuilder text = new StringBuilder(name.length());
+        for (int i = 0; i < name.length(); i++) {
+            char c = name.charAt(i);
+            int type = Character.getType(c);
+            if (Character.isISOControl(c) || type == Character.FORMAT
+                    || type == Character.LINE_SEPARATOR || type == Character.PARAGRAPH_SEPARATOR) {
+                text.append(String.format("#%02X", (int) c));
+            } else {
+                text.append(c);
+            }
+        }
+        return text.toString();
+    }
+
     /** Possessive, so a run of digits that doesn't match fails in one pass. */
     private static final Pattern NUMBER = Pattern.compile("[+-]?(\\d++(\\.\\d*+)?|\\.\\d++)");
     /** No real number comes near this, and BigDecimal takes quadratic time in the length. */

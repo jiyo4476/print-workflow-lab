@@ -64,7 +64,7 @@ public final class SimpleFont {
     public static SimpleFont from(PdfDocumentReader pdf, PdfDictionary font) {
         String subtype = name(pdf.resolve(font.get("Subtype")));
         String baseFont = name(pdf.resolve(font.get("BaseFont")));
-        String label = baseFont == null ? "a font with no /BaseFont" : PdfLexer.printable(baseFont);
+        String label = baseFont == null ? "a font with no /BaseFont" : PdfLexer.readable(baseFont);
         if (!"Type1".equals(subtype) && !"MMType1".equals(subtype) && !"TrueType".equals(subtype)) {
             throw unsupported(label, new PdfName(String.valueOf(subtype)) + (("Type0".equals(subtype)) ? " (CID-keyed)" : "")
                     + " fonts aren't read; only simple Type1 and TrueType fonts are");
