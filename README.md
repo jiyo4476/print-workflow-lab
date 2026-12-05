@@ -276,7 +276,7 @@ ticket with `presort=false` (or `no` / `off`, in any case) skips the presort ste
 |---|---|
 | `work/<jobId>/` | The input file (and its `.jobprops` ticket) while it's processed, intermediate documents, and `job.json` |
 | `output/<jobId>/<queue>/` | One queue's finished documents (`standard`, `exceptions`, ...) in presort order, from `00001.pdf` (the extension follows the document's format) |
-| `output/<jobId>/documents.csv` | One row per document with its properties, including `queue`; `file` is the path below `output/<jobId>/`. `position`, `sequence`, `file` and `inputSequence` are reserved (`inputSequence`, the document's position in the input before presort, is the last column): a property with one of those names fails the job |
+| `output/<jobId>/documents.csv` | One row per document with its properties, including `queue`; `file` is the path below `output/<jobId>/`. `position`, `sequence`, `file` and `inputSequence` are reserved (`inputSequence`, the document's position in the input before presort, is the last column): a property with one of those names fails the job. A value or column name starting with `=`, `+`, `-`, `@`, tab or CR is written as `"'<value>"`, so a spreadsheet shows it as text rather than running it as a formula; plain numbers such as `-12.50` are left alone |
 | `error/<jobId>/` | Only for failed jobs: the input file and `error.txt` |
 
 `job.json` is rewritten as the first step starts and after every step (unless `PRINTLAB_DB_URL` is set, see below), so it always shows how far a job has got: its id,

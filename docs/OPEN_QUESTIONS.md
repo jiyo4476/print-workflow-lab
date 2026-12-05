@@ -38,6 +38,7 @@ are suggestions, not decisions: the PR that answers the question makes the call.
 | [Q-19](#q-19--where-in-the-workflow-does-addbarcode-run) | [PRD-12](prd/PRD-12-barcode-step.md) | Where in the workflow does `AddBarcode` run? | `print` phase, before `write-output` | **Decided:** `print`, before `write-output` |
 | [Q-20](#q-20--what-does-sequence-mean) | [PRD-12](prd/PRD-12-barcode-step.md) | What does `${sequence}` mean? | Mailing order, renumbered after presort | **Decided:** mailing order |
 | [Q-21](#q-21--what-units-do-the-barcode-position-and-size-use) | [PRD-12](prd/PRD-12-barcode-step.md) | What units do the barcode position and size use? | Points, from the top-left | **Decided:** points |
+| [Q-22](#q-22--formulas-in-documentscsv) | [PRD-02](prd/PRD-02-routing-rules-and-exception-queue.md) | How does `documents.csv` stop a spreadsheet running values as formulas? | Prefix `'` and quote; leave plain numbers alone | **Answered:** prefix and quote, always on |
 
 ## PRD-02 — Routing rules and exception queue
 
@@ -61,6 +62,30 @@ read.
 - **Answer:** B. One `output/<jobId>/documents.csv` per job, with a `queue` column on every row.
   PRD-02 FR-8 and the new test `documentsCsvListsEveryDocumentWithItsQueue` reflect this.
 - **Status:** Decided (2026-11-09) · **PR:** plan PR 2 (`feature/02-routing-rules`)
+
+### Q-22 — Formulas in `documents.csv`
+
+**Question:** `documents.csv` holds values read from the customer's print file (PDF text, AFP
+TLEs, DPM entries), and its column names can come from the file too (TLE names). An operator
+opens it in Excel or LibreOffice, where a field starting with `=`, `+`, `-` or `@` runs as a
+formula (`=HYPERLINK(...)`). How is that stopped, and what about negative numbers, which also
+start with `-`?
+
+| Option | Pros | Cons |
+|---|---|---|
+| **A. Leave values as they are** | The CSV is exactly the index. | A print file can put a live formula in front of an operator (CSV injection). |
+| **B. Prefix `'` and quote every field starting with `=`, `+`, `-`, `@`, tab or CR (OWASP)** | Spreadsheets show the text. Simple rule. | `-12.50` becomes `'-12.50`, text rather than a number. Consumers that parse the CSV see the `'`. |
+| **C. B, but leave plain numbers (`[+-]?digits[.digits]`) alone** | Amounts stay numbers; a plain number can't be a formula. | One more rule to explain. `-1e5` and `-1+2` are still prefixed. |
+| **D. B or C behind a param (`csvFormulaSafe`)** | Raw values for machine consumers. | A switch that's easy to turn off and forget. |
+
+**Recommendation:** C, always on.
+
+- **Answer:** C, always on (no param). A value or column name starting with `=`, `+`, `-`, `@`,
+  tab or CR is written as `"'<value>"`, unless it is a plain decimal number such as `-12.50` or
+  `+3`. The value in the job's document properties (and the database) is unchanged; only the CSV
+  carries the `'`.
+- **Status:** Answered (2026-12-05) · **PR:** review fix (`fix/doc-steps-review`), plan PR 2's
+  `WriteOutput`
 
 ## PRD-03 — AFP structured field reader
 

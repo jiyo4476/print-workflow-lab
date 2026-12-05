@@ -125,6 +125,12 @@ Decisions made while building this PR, beyond the requirements above:
   is the position within the queue, and `file` is relative to `output/<jobId>/`
   (`standard/00001.pdf`). Documents without a `queue` (no routing step) go in
   `output/<jobId>/` as before.
+- `documents.csv` values and column names come from the print file, so a field a spreadsheet
+  would run as a formula (starting with `=`, `+`, `-`, `@`, tab or CR) is written with a leading
+  `'` and quoted; a plain number such as `-12.50` is left alone
+  ([Q-22](../OPEN_QUESTIONS.md#q-22--formulas-in-documentscsv)). Tested by
+  `WriteOutputStepTest.csvNeutralisesValuesASpreadsheetWouldRunAsFormulas`,
+  `csvLeavesSignedNumbersAsNumbers` and `csvNeutralisesAColumnNameThatStartsAFormula`.
 - The generator alternates bad addresses (blank name, then 4-digit zip) and picks which
   statements are bad from a separate `Random`, so a seed's good statements are the same with or
   without bad ones.

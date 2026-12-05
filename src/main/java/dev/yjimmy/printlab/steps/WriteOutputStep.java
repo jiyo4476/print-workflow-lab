@@ -14,6 +14,7 @@ import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.regex.Pattern;
 import java.util.stream.Stream;
 
 /**
@@ -32,6 +33,10 @@ import java.util.stream.Stream;
  * {@code 00001.afp}). The CSV's first columns, {@code position}, {@code sequence} and
  * {@code file}, are reserved, and so is {@code inputSequence}, the last column: a document
  * property with one of those names fails the job rather than being silently replaced.
+ *
+ * <p>A value or column name a spreadsheet would run as a formula ({@code =1+2}, {@code @SUM(A1)})
+ * is written with a leading {@code '}, quoted; plain numbers such as {@code -12.50} are not
+ * changed (see {@link #csv(String)}).
  *
  * <p>Reserved names and queue names are checked before anything is copied, so a bad document
  * leaves no partial output. If {@code <jobId>/} already exists, it's left over from an earlier
@@ -145,12 +150,33 @@ public final class WriteOutputStep implements Step {
         return dot <= 0 ? "" : name.substring(dot).toLowerCase(java.util.Locale.ROOT);
     }
 
-    /** Quotes a CSV field when it contains a comma, quote, or line break (RFC 4180). */
+    /** A plain signed or unsigned decimal number, which a spreadsheet reads as a number. */
+    private static final Pattern PLAIN_NUMBER =
+            Pattern.compile("[+-]?\\d+(\\.\\d+)?");
+
+    /**
+     * One CSV field. Values come from the print file (PDF text, AFP TLEs, DPM entries), so a
+     * field a spreadsheet would run as a formula (one starting with {@code =}, {@code +},
+     * {@code -}, {@code @}, tab or CR) gets a leading {@code '} and is quoted (OWASP's CSV
+     * injection advice). A plain number such as {@code -12.50} is left alone: a spreadsheet reads
+     * it as that number, not a formula. Otherwise a field is quoted when it contains a comma,
+     * quote, or line break (RFC 4180).
+     */
     static String csv(String value) {
+        if (startsFormula(value)) {
+            return "\"'" + value.replace("\"", "\"\"") + "\"";
+        }
         if (value.contains(",") || value.contains("\"") || value.contains("\n")
                 || value.contains("\r")) {
             return "\"" + value.replace("\"", "\"\"") + "\"";
         }
         return value;
+    }
+
+    private static boolean startsFormula(String value) {
+        if (value.isEmpty() || "=+-@\t\r".indexOf(value.charAt(0)) < 0) {
+            return false;
+        }
+        return !PLAIN_NUMBER.matcher(value).matches();
     }
 }

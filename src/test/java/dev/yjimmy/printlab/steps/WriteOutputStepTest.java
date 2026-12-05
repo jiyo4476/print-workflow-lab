@@ -114,6 +114,52 @@ public class WriteOutputStepTest {
     }
 
     @Test
+    public void csvNeutralisesValuesASpreadsheetWouldRunAsFormulas() throws Exception {
+        Map<String, String> props = new LinkedHashMap<>();
+        props.put("eq", "=1+2");
+        props.put("plus", "+1+2");
+        props.put("minus", "-1+2");
+        props.put("at", "@SUM(A1)");
+        props.put("tab", "\t=1");
+        props.put("cr", "\r=1");
+        props.put("link", "=HYPERLINK(\"http://x\")");
+        props.put("inner", "a=1");
+        addDocument("a", props);
+
+        write();
+
+        assertEquals("csv", String.join(NL,
+                "position,sequence,file,eq,plus,minus,at,tab,cr,link,inner,inputSequence",
+                "1,1,00001.pdf,\"'=1+2\",\"'+1+2\",\"'-1+2\",\"'@SUM(A1)\",\"'\t=1\","
+                        + "\"'\r=1\",\"'=HYPERLINK(\"\"http://x\"\")\",a=1,1") + NL, csv());
+    }
+
+    @Test
+    public void csvLeavesSignedNumbersAsNumbers() throws Exception {
+        Map<String, String> props = new LinkedHashMap<>();
+        props.put("balance", "-12.50");
+        props.put("credit", "+3");
+        props.put("whole", "-7");
+        props.put("notANumber", "-1e5");
+        addDocument("a", props);
+
+        write();
+
+        assertEquals("csv", String.join(NL,
+                "position,sequence,file,balance,credit,whole,notANumber,inputSequence",
+                "1,1,00001.pdf,-12.50,+3,-7,\"'-1e5\",1") + NL, csv());
+    }
+
+    @Test
+    public void csvNeutralisesAColumnNameThatStartsAFormula() throws Exception {
+        addDocument("a", Map.of("=cmd", "x"));
+
+        write();
+
+        assertThat(csv()).startsWith("position,sequence,file,\"'=cmd\",inputSequence" + NL);
+    }
+
+    @Test
     public void unsafeQueueNameIsRejected() throws Exception {
         addDocument("a", Map.of("queue", "../escape"));
 
