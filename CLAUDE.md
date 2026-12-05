@@ -148,7 +148,10 @@ report's line total rounded *down* to two decimals, in its own commit.
 - **Interrupts:** `WorkflowEngine` fails an interrupted job (an `InterruptedException`, or any
   exception while the flag is set) with an "interrupted" message, clears the flag while it writes
   the error folder, then restores it. `RunExternalProgram` kills the program and its children on
-  interrupt or timeout.
+  interrupt or timeout, and `WriteOutput` stops before its next copy. `InputDevices.close` waits
+  its timeout, interrupts, then allows `INTERRUPT_GRACE` (15 s). `JdbcJobStore` rewrites a job's
+  documents when they changed since its last save, and always for a `COMPLETE` job; rewriting
+  gives them new ids.
 - **`web/`** holds the servlets, registered with `@WebServlet` (there is no `web.xml`). Currently
   only `GET /api/health`.
 - **`afp/`** reads MO:DCA, following the MO:DCA Reference AFPC-0004-11. `AfpReader` is a
