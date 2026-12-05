@@ -64,6 +64,15 @@ public class InputDeviceConfigTest {
     }
 
     @Test
+    public void foldersDifferingOnlyInCaseAreOneFolderOnlyOnWindows() {
+        boolean windows = System.getProperty("os.name").startsWith("Windows");
+
+        assertEquals("hot and HOT are one folder", windows,
+                InputDeviceConfig.folderKey(Path.of("hot", "in"))
+                        .equals(InputDeviceConfig.folderKey(Path.of("HOT", "In"))));
+    }
+
+    @Test
     public void nestedFoldersAreDifferentFolders() throws Exception {
         // Watching isn't recursive, so hot/ and hot/afp/ don't overlap.
         Path config = config("""
