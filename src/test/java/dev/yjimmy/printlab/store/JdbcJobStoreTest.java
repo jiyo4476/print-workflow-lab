@@ -1,6 +1,7 @@
 package dev.yjimmy.printlab.store;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.junit.Assert.assertEquals;
 
 import dev.yjimmy.printlab.testsupport.TestDatabases;
 import dev.yjimmy.printlab.testsupport.TestWorkflows;
@@ -134,6 +135,17 @@ public class JdbcJobStoreTest {
         assertThat(saved.get("note")).hasSize(2000).endsWith("...");
         assertThat(saved).containsEntry("nul", "ab").containsValue("first");
         assertThat(store.findDocuments(job.id()).get(0).property("note")).hasSize(2000);
+    }
+
+    @Test
+    public void cutValueDoesNotSplitASurrogatePair() throws Exception {
+        // The 2000-character cut would fall between the two halves of the emoji.
+        job.properties().put("note", "x".repeat(1996) + "😀" + "more");
+
+        store.save(job);
+
+        assertEquals("cut before the whole emoji", "x".repeat(1996) + "...",
+                store.findJob(job.id()).orElseThrow().summary().properties().get("note"));
     }
 
     @Test
