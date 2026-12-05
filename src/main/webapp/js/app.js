@@ -156,7 +156,9 @@
       const state = new URLSearchParams(query || '').get('state') === 'ERROR' ? 'ERROR' : null;
       // The nav's Jobs link (#jobs) is the current page only when the list isn't filtered.
       this.setPage(state ? 'Failed jobs' : 'Jobs', 'jobs', !state);
-      const controller = (this.controller = new PrintLab.JobsController({ state }));
+      const controller = (this.controller = new PrintLab.JobsController({
+        state, timers: this.getOption('timers'),
+      }));
       const status = new Backbone.Model({ updatedAt: null, error: null });
       const listShown = () => this.mainView() instanceof PrintLab.JobsPageView;
 

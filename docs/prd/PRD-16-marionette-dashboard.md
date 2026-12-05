@@ -49,8 +49,9 @@ the place the Java and JavaScript skills show up together.
 - **FR-2** The jobs list shows a state badge, the phase (receive, prepare, assemble, print,
   insert, complete) and the current step for each job, and an empty
   state when there are none. Selecting a row navigates to its detail.
-- **FR-3** The jobs list refreshes every 5 s. Starting a refresh aborts the previous in-flight
-  request, and the selected job stays selected.
+- **FR-3** The jobs list refreshes 5 s after each answer (success or failure), so an answer
+  slower than 5 s is waited for, not cancelled by the next poll. A refresh started by hand aborts
+  the one in flight, and the selected job stays selected.
 - **FR-4** Leaving the jobs feature stops polling, with no requests after teardown.
 - **FR-5** Job detail shows properties, a step timeline, and documents grouped by queue.
   Switching queue filters the existing views without refetching.
