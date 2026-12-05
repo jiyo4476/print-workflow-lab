@@ -14,6 +14,7 @@ import java.nio.file.Path;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.TimeUnit;
 import org.junit.Rule;
 import org.junit.Test;
 import org.junit.rules.TemporaryFolder;
@@ -65,6 +66,28 @@ public class StartupReconcilerTest {
         assertThat(message(jobs, "dropped")).endsWith("; retry it or resubmit the input");
         assertThat(message(jobs, "unstarted")).endsWith("; resubmit the input");
         assertThat(message(jobs, "reprint")).endsWith("; reprint the documents again");
+    }
+
+    @Test
+    public void moreThanAPageOfUnfinishedJobsAreAllFailed() throws Exception {
+        JdbcJobStore jobs = new JdbcJobStore(TestDatabases.fresh(), TickingClock.oneSecondTicks());
+        Path work = folder.newFolder("work").toPath();
+        int count = 201; // a page is 200
+        for (int i = 0; i < count; i++) {
+            save(jobs, work, "job" + i, JobState.PROCESSING, "split", true);
+        }
+        StartupReconciler reconciler = new StartupReconciler(jobs, work,
+                folder.newFolder("error").toPath(), TickingClock.oneSecondTicks());
+
+        // On its own thread, so a paging loop that never ends fails the test instead of hanging it.
+        Thread run = new Thread(reconciler::run, "reconciler");
+        run.setDaemon(true);
+        run.start();
+        run.join(TimeUnit.SECONDS.toMillis(60));
+
+        assertThat(run.isAlive()).as("still paging").isFalse();
+        assertThat(jobs.listByState(JobState.PROCESSING, 10, 0)).as("left processing").isEmpty();
+        assertThat(jobs.listByState(JobState.ERROR, count + 1, 0)).hasSize(count);
     }
 
     private static String message(JdbcJobStore jobs, String id) throws Exception {
