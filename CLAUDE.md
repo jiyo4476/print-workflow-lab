@@ -96,7 +96,9 @@ report's line total rounded *down* to two decimals, in its own commit.
   `uncoveredPages: ignore`. The tree is read with the project's own strict reader; if that fails
   or the file is encrypted, PDFBox saves a clean copy (`normalized-*.pdf` in the work folder,
   deleted when the step ends) that is read instead. Both PDF splitters copy pages with
-  `PdfPages.importPage`, which removes `/DPart`, `/B`, `/PieceInfo` and link annotations: PDFBox's
+  `PdfPages.importPage`, which removes `/DPart`, `/B`, `/PieceInfo` and link annotations, points
+  kept annotations' `/P` at the copy, and cuts every other path to another page (a widget's
+  `/Parent`, an action's destination): PDFBox's
   `importPage` keeps every key, and a PDF/VT page's `/DPart` leads to the whole tree, so without
   this each output would carry every other document's index values. `generate --dpart` writes
   the tree (and `/DPart` on every page); `workflows/statements-dpart.yaml` uses it.
