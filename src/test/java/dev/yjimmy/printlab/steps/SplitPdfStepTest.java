@@ -227,6 +227,32 @@ public class SplitPdfStepTest {
         assertThat(e.getMessage()).isEqualTo("extractor must be pdfbox or builtin, not 'ocr'");
     }
 
+    @Test
+    public void aRegionValueTooLongToStoreMarksIndexError() throws Exception {
+        Path tmp = folder.getRoot().toPath();
+        Path input = tmp.resolve("long.pdf");
+        String longText = "9".repeat(2050);
+        Files.write(input, new PdfBytes("1.4")
+                .object(1, "<< /Type /Catalog /Pages 2 0 R >>")
+                .object(2, "<< /Type /Pages /Kids [3 0 R] /Count 1 >>")
+                .object(3, "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Contents 4 0 R"
+                        + " /Resources << /Font << /F1 5 0 R >> >> >>")
+                .stream(4, "", ("BT /F1 0.25 Tf 10 780 Td (" + longText + ") Tj ET")
+                        .getBytes(StandardCharsets.US_ASCII))
+                .object(5, "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>")
+                .build("/Root 1 0 R"));
+        Job job = TestJobs.newJob(tmp, input);
+        SplitPdfStep step = new SplitPdfStep(Map.of("splitOn", "account",
+                "regions", Map.of("account", List.of(0, 0, 612, 40))));
+
+        step.execute(job);
+
+        assertThat(job.documents()).hasSize(1);
+        assertThat(job.documents().get(0).property("account")).isEqualTo(longText);
+        assertThat(job.documents().get(0).property("indexError"))
+                .isEqualTo("too long: account (2050 characters)");
+    }
+
     /** A CID font fails the job with the page number, instead of indexing the page with wrong text. */
     @Test
     public void builtinExtractorFailsOnAPageItCantRead() throws Exception {
