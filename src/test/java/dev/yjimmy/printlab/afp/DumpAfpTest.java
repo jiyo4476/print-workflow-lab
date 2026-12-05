@@ -295,6 +295,27 @@ public class DumpAfpTest {
     }
 
     @Test
+    public void malformedMpoIsReportedAndTheDumpContinues() {
+        List<String> lines = dump(AfpBytes.create()
+                .field(FieldType.MPO, bytes(0x00, 0x06, 0x04, 0x02, 0x84, 0x00))
+                .field(FieldType.MPO, bytes(0x00, 0x05, 0x03, 0x24, 0x02))
+                .field(FieldType.NOP)
+                .bytes());
+
+        assertThat(lines.get(1)).contains("!! bad MPO: ");
+        assertThat(lines.get(2)).contains("!! bad MPO: ");
+        assertThat(lines).last().isEqualTo("3 fields, 2 problems");
+    }
+
+    @Test
+    public void shortIpoIsReportedAndTheDumpContinues() {
+        List<String> lines = dump(AfpBytes.create().field(FieldType.IPO, bytes(0x40)).bytes());
+
+        assertThat(lines.get(1)).contains("!! bad IPO: ");
+        assertThat(lines).last().isEqualTo("1 fields, 1 problem");
+    }
+
+    @Test
     public void formatErrorEndsTheDumpWithItsOffset() {
         List<String> lines = dump(AfpBytes.create().field(FieldType.NOP).raw(0x40).bytes());
 
