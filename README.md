@@ -63,6 +63,9 @@ addresses in the exceptions queue. Its output is in `output/<jobId>/` in the rep
   `.env.example`.
 - **Only this computer can open it.** The app has no login, so it is published on `127.0.0.1`.
   `PRINTLAB_BIND=0.0.0.0` in `.env` opens it to the network.
+- **On Linux:** the app runs as uid 1000, not root, so run `mkdir -p hotfolder work output
+  error` before the first `docker compose up` (Docker would create them as root). If your uid
+  isn't 1000, set `PRINTLAB_UID` and `PRINTLAB_GID` in `.env` too.
 - **What runs:** Tomcat 10.1 with the WAR, and PostgreSQL 17. The app watches the three input
   devices in `config/input-devices.yaml`. It reads `config/` and `workflows/` from the
   repository, so to change them, edit them and run `docker compose restart app`.
@@ -256,8 +259,10 @@ presort=false
 
 One `name=value` per line (UTF-8). Names and values are trimmed, `#` lines and blank lines are
 skipped, a value may contain `=`, and a later line for the same name wins. A line with no `=`
-fails the job with its line number. A line can't change `inputFileName`, which the app sets
-(it's ignored, with a warning). The watcher never treats a ticket as a job, whatever the glob,
+fails the job with its line number, and so does a control character (a NUL, an escape; tabs are
+fine). A line can't set a property the app sets itself (`inputFileName`, `inputDevice`,
+`parentJobId`, `outputDir`, `documentCount`, `totalPages`, `documentBytes`, `uncoveredPages`;
+it's ignored, with a warning), and a ticket that is a symbolic link is never read. The watcher never treats a ticket as a job, whatever the glob,
 waits for it to finish copying, and won't claim the input while the ticket can't be moved; a
 failed job's ticket goes to `error/<jobId>/` with its input. With no ticket the step does nothing; `required: true` makes
 a missing ticket fail the job, and `fileName:` reads another file in the job's work folder.
@@ -826,6 +831,10 @@ read from an environment variable first and a context parameter of the same name
 |---|---|
 | `PRINTLAB_HOME` | Base for `hotfolder/`, `work/`, `output/`, `error/` and `config/input-devices.yaml`. Relative paths in the devices file, the workflows, and a `WriteOutput` step's `outputDir` are taken from it |
 | `PRINTLAB_DB_URL`, `PRINTLAB_DB_USER`, `PRINTLAB_DB_PASSWORD` | As in [Saving jobs to PostgreSQL](#saving-jobs-to-postgresql) |
+| `PRINTLAB_ALLOWED_HOSTS` | Host names the app answers besides `localhost`, `127.0.0.1` and `[::1]`, comma-separated, ports ignored (for example `printlab.lan,docker`). A request for any other `Host` gets 421, which stops DNS rebinding. Set it to the name you browse to if that isn't localhost |
+
+Every response also says `X-Frame-Options: DENY`, `Content-Security-Policy: frame-ancestors
+'none'` and `X-Content-Type-Options: nosniff`, so the dashboard can't be framed.
 
 The engine and the hot folders start with the web app and stop when it's undeployed. Without
 `config/input-devices.yaml` under `PRINTLAB_HOME` the app starts with no hot folders.

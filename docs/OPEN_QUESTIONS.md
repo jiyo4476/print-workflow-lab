@@ -39,6 +39,10 @@ are suggestions, not decisions: the PR that answers the question makes the call.
 | [Q-20](#q-20--what-does-sequence-mean) | [PRD-12](prd/PRD-12-barcode-step.md) | What does `${sequence}` mean? | Mailing order, renumbered after presort | **Decided:** mailing order; amended: barcodes after routing use `${queuePosition}` |
 | [Q-21](#q-21--what-units-do-the-barcode-position-and-size-use) | [PRD-12](prd/PRD-12-barcode-step.md) | What units do the barcode position and size use? | Points, from the top-left | **Decided:** points |
 | [Q-22](#q-22--formulas-in-documentscsv) | [PRD-02](prd/PRD-02-routing-rules-and-exception-queue.md) | How does `documents.csv` stop a spreadsheet running values as formulas? | Prefix `'` and quote; leave plain numbers alone | **Answered:** prefix and quote, always on |
+| [Q-23](#q-23--links-and-special-files-in-hot-folders) | [PRD-06](prd/PRD-06-multiple-input-devices.md), [PRD-18](prd/PRD-18-docker-demo-and-polish.md) | What happens to a symbolic link in a hot folder, and who does the container run as? | Refuse links; run as non-root | **Answered:** refused at intake and in the ticket step; image runs as uid 1000 |
+| [Q-24](#q-24--property-names-the-app-sets-itself) | [PRD-15](prd/PRD-15-reprint-and-retry.md), [PRD-06](prd/PRD-06-multiple-input-devices.md) | Can a file or a ticket set a property the app sets itself? | No: reserve them | **Answered:** reprint drops `reprintMarked`; tickets can't set app-set job properties; splitter names a follow-up |
+| [Q-25](#q-25--which-host-names-the-app-answers) | [PRD-14](prd/PRD-14-rest-api-on-tomcat.md), [PRD-17](prd/PRD-17-dashboard-actions.md) | Which `Host` names does the app answer? | An allow-list in a filter | **Answered:** loopback names plus `PRINTLAB_ALLOWED_HOSTS`; 421 otherwise; anti-framing headers |
+| [Q-26](#q-26--bounding-structure-requests) | [PRD-14](prd/PRD-14-rest-api-on-tomcat.md) | How is the work of a structure request bounded? | A limit on parses at once, then a deadline | **Answered:** two at once, 503 beyond; no deadline yet |
 
 ## PRD-02 — Routing rules and exception queue
 
@@ -507,3 +511,129 @@ side, how does the Jenkins container reach a Docker daemon? This is what Testcon
   only the `Jenkinsfile` and `docs/CI.md`, and sets `TESTCONTAINERS_HOST_OVERRIDE=docker` for
   Testcontainers.
 - **Status:** Decided (2026-11-18) · **PR:** plan PR 19
+
+## Security review (December 2026)
+
+Questions raised by the end-to-end security review of `main` at `f452c2f` and settled in the
+branch that fixes its findings.
+
+### Q-23 — Links and special files in hot folders
+
+**Question:** a hot folder is where less trusted systems drop files. What happens to an input or
+a `.jobprops` ticket that is a symbolic link? The review linked a ticket to `/proc/1/environ` in
+the Compose stack: the job completed, and `GET /api/jobs` showed the container's environment,
+the database password included, as job properties. A link to a file that isn't `name=value`
+leaked its first line through the error message instead.
+
+| Option | Pros | Cons |
+|---|---|---|
+| **A. Follow links, but check the target is inside the work folder (`toRealPath`)** | Allows a link that points at another file in the same folder. | No real use for one; a check on the real path is easy to get wrong (it races with the link changing). |
+| **B. Refuse anything that isn't a plain file, judged without following links** | Simple; nothing outside the folder is ever read. Matches how an unmatched file is treated: left alone, logged once. | A site that links files into a hot folder must copy them instead. |
+
+**Recommendation:** B, and run the image as non-root, so a link that gets through anyway reads
+less.
+
+- **Answer:** B.
+  - `HotFolderWatcher` reads each entry's attributes with `NOFOLLOW_LINKS`. A link (or a
+    junction, a device, a pipe) is never handed off: it stays in the folder and is logged once
+    while it stays, like an unmatched file. So is an input whose ticket is a link, which waits
+    with its ticket rather than going without it (the link would otherwise wait for the next
+    input of that name).
+  - `JobIntake.claim` refuses a link as input or ticket before moving anything, and checks again
+    what arrived in the work folder, so swapping a file for a link between the check and the
+    move doesn't get through.
+  - `SetJobPropsFromTextFile` opens the ticket with `NOFOLLOW_LINKS` (`O_NOFOLLOW` on Linux) and
+    fails the job if it is a link, for a ticket put in the work folder some other way.
+  - The image runs as `printlab`, uid and gid 1000 (the base image's `ubuntu` user, renamed). On
+    a Linux host the bind-mounted folders must be writable by that uid: create them first, or
+    set `PRINTLAB_UID`/`PRINTLAB_GID` for Compose's `user:`. The smoke test creates them.
+  - Hard links are not refused: a hard link is the file itself, it can't cross file systems (so
+    not to `/proc`), and Linux's `protected_hardlinks` stops a user linking a file they don't
+    own. Windows has no portable way to tell one apart.
+- **Status:** Answered (2026-12-05) · **PR:** security-review fixes (plan PRs 6, 18)
+
+### Q-24 — Property names the app sets itself
+
+**Question:** property names come from files (AFP TLE names) and from job tickets, and values
+from both and from PDF regions and `DPM`. What stops one of them setting a property the app
+relies on? The review ran an AFP file with a TLE named `reprintMarked`: the stored document had
+`reprintMarked=yes`, its reprint copied it, and `MarkReprint` skipped the document, so the
+reprint went out with no mark. A ticket line `parentJobId=<job>` made an ordinary job look like a
+reprint (the AFP `Reprint` TLE value, the startup advice), and `outputDir`, `documentCount` and
+the like read as app-set values until a later step replaced them.
+
+| Option | Pros | Cons |
+|---|---|---|
+| **A. Refuse or rename colliding names where values enter (splitters, tickets)** | One rule at the source; every later step can trust the names. | The split steps are being changed on another branch; touching them here would conflict. |
+| **B. Don't trust the property where it matters (`ReprintService` drops `reprintMarked`; tickets can't set app-set job properties)** | Small, local, and closes the reproduced paths. | Each consumer has to know; a new app-set name needs adding again. |
+
+**Recommendation:** B now, A as a follow-up.
+
+- **Answer:** B.
+  - `ReprintService` copies the originals' properties without `reprintMarked`
+    (`MarkReprintStep.MARKED`), so every child document is marked. Reprinting a reprint marks
+    it again, which is the safe way round.
+  - `SetJobPropsFromTextFileStep.PROTECTED` lists every job property the app sets:
+    `inputFileName`, `inputDevice`, `parentJobId`, `outputDir`, `documentCount`, `totalPages`,
+    `documentBytes`, `uncoveredPages`. A ticket line for one is ignored, with a warning.
+  - A ticket line with a control character (NUL, escape, ...; tab is fine) fails the job with
+    its line number, unquoted.
+  - **Follow-up:** have `SplitAfp` refuse or rename TLE names that collide with app-set document
+    properties (`queue`, `pageCount`, `format`, `indexError`, `preflight`, `preflightIssues`,
+    `reprintMarked`), as `SplitPdfByDPart` already does for three of them. Left out here because
+    another branch changes `SplitAfpStep`.
+- **Status:** Answered (2026-12-05) · **PR:** security-review fixes (plan PRs 6, 15)
+
+### Q-25 — Which host names the app answers
+
+**Question:** `JsonServlet` refuses cross-site POSTs by comparing `Origin` with the request's own
+`Host`, and Tomcat's default host answers any `Host`. After a DNS rebind, an attacker's page is
+same-origin to the browser: the review got 200 for `GET /api/jobs` with `Host: evil.example`,
+and a POST with a matching `Origin` and `Sec-Fetch-Site: same-origin` got past the check. That
+works even with the app bound to 127.0.0.1. Separately, nothing stopped the dashboard being
+framed, and a framed dashboard's own POSTs are same-origin too (clickjacking).
+
+| Option | Pros | Cons |
+|---|---|---|
+| **A. Tomcat `<Host>` aliases with a catch-all default host that answers nothing** | No code. | Lives in `server.xml`, outside the WAR: Cargo, the image and any other Tomcat each need it, and tests can't see it. |
+| **B. A servlet filter with an allow-list from config** | In the WAR, so every deployment gets it; tested over HTTP; covers static files too. | One more setting to get right per deployment. |
+
+**Recommendation:** B, with the loopback names always allowed so a local run needs no setting.
+
+- **Answer:** B. `SecurityFilter` (`@WebFilter("/*")`) answers only `localhost`, `127.0.0.1`,
+  `[::1]` and the names in `PRINTLAB_ALLOWED_HOSTS` (comma-separated, ports and case ignored,
+  read through `PrintLabConfig` like the other settings). Anything else gets 421 Misdirected
+  Request on every path and method, with a JSON body under `/api`. It also sets
+  `X-Frame-Options: DENY`, `Content-Security-Policy: frame-ancestors 'none'` and
+  `X-Content-Type-Options: nosniff` on every response. A wider CSP (`default-src 'self'`) is
+  left for later: it needs checking against the dashboard in a browser.
+  - Compose passes `PRINTLAB_ALLOWED_HOSTS` through (empty by default: browse to localhost); the
+    Compose smoke test sets it to its `SMOKE_HOST` (`docker` in Jenkins).
+  - The Jenkins deploy takes it from a new `ALLOWED_HOSTS` parameter, default `docker`, the name
+    the deploy's smoke test uses (`docs/CI.md`).
+  - `/api/health` is checked like everything else. The image's `HEALTHCHECK` calls `localhost`.
+    PRD-20's k3s probes send the pod IP as `Host`, so they will need `httpHeaders` with
+    `Host: localhost`, or the probe address in the list.
+- **Status:** Answered (2026-12-05) · **PR:** security-review fixes (plan PRs 14, 17)
+
+### Q-26 — Bounding structure requests
+
+**Question:** `GET /api/documents/{id}/structure` parses the document's content streams on the
+request thread, with no time limit and no limit on concurrent requests. The review made a
+1,280-byte input whose structure took 18.9 s (the content-stream parse is quadratic on it; that
+is being fixed on its own branch). Anyone who can reach the API could send such requests in
+parallel and use up Tomcat's 200 worker threads, stopping the dashboard and the API.
+
+| Option | Pros | Cons |
+|---|---|---|
+| **A. A limit on parses at once (a semaphore), 503 beyond it** | Small; bounds the threads at risk whatever makes a parse slow. | A slow parse still runs to the end; two hostile requests block structure views for everyone until they finish. |
+| **B. A deadline per request, checked in the parser** | Bounds each parse's time. | Needs a budget passed into `ContentStreamParser`, which is being changed on another branch. |
+| **C. Both** | Bounds threads and time. | The cost of both. |
+
+**Recommendation:** A now, B once the parser fix lands.
+
+- **Answer:** A. `DocumentsServlet` parses at most two structures at once
+  (`MAX_STRUCTURE_PARSES`); a request beyond that gets 503 with `Retry-After: 5` and a JSON
+  error at once, without touching the file. The permit is released however the parse ends.
+  **Follow-up:** a per-request deadline (B), once `ContentStreamParser`'s quadratic case is fixed.
+- **Status:** Answered (2026-12-05) · **PR:** security-review fixes (plan PR 14)

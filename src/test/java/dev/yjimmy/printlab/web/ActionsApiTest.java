@@ -107,6 +107,25 @@ public class ActionsApiTest extends ApiTestBase {
                 .resolve("00002.pdf"))).isEqualTo("doc-job-p-3");
     }
 
+    @Test
+    public void reprintDoesNotCarryAReprintMarkedPropertyFromTheFileIntoTheChild() throws Exception {
+        // A TLE (or DPM key, or ticket) named reprintMarked would otherwise make MarkReprint
+        // skip the document, and the reprint would go out looking like the original.
+        Job job = TestJobs.newJob("job-m", tmp, tmp.resolve("job-m-in.afp"));
+        Path file = Files.writeString(tmp.resolve("job-m-1.pdf"), "doc-job-m-1");
+        job.documents().add(new Document(1, file, Map.of("accountNumber", "acct1",
+                "format", "pdf", "queue", "statements", "reprintMarked", "yes"), 1));
+        new WorkflowEngine(TestWorkflows.of(step("write", "WriteOutput")), registry,
+                tmp.resolve("error"), TickingClock.oneSecondTicks(), store).run(job);
+
+        var response = reprint("{\"documentIds\": [" + documentIds("job-m").get(0) + "]}");
+
+        assertThat(response.statusCode()).isEqualTo(201);
+        Document child = store.findDocuments(childOf(response)).get(0);
+        assertThat(child.properties()).doesNotContainKey("reprintMarked")
+                .containsEntry("accountNumber", "acct1");
+    }
+
     private HttpResponse<String> reprint(String body, String key) throws Exception {
         return HttpClient.newHttpClient().send(HttpRequest.newBuilder(server.uri(
                 "/api/documents/reprint")).header("Idempotency-Key", key)

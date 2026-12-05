@@ -21,6 +21,10 @@ that port in every URL below.
 **Showing it from another computer?** The app has no login, so Compose publishes it on
 `127.0.0.1` only. `PRINTLAB_BIND=0.0.0.0` in `.env` opens it to the network; do that only on a
 network you trust.
+**On Linux**, the app runs as uid 1000, not root. Create its folders first, as yourself, so Docker
+doesn't create them as root: `mkdir -p hotfolder work output error`. If your uid isn't 1000, also
+put `PRINTLAB_UID` and `PRINTLAB_GID` (from `id -u` and `id -g`) in `.env`. Docker Desktop on
+Windows and macOS needs neither.
 
 What Compose sets up:
 
@@ -135,7 +139,8 @@ docker compose run --rm --no-deps --entrypoint sh app -c "rm -rf /data/hotfolder
 docker compose down -v
 ```
 
-The first command runs in a container because, on Linux, the app's files belong to root.
+The first command runs in a container because, on Linux, the app's files belong to the
+container's user (uid 1000), which may not be you.
 `docker compose down` on its own stops the stack and keeps everything for next time.
 
 Rehearse once from a clean clone and once on the machine you will present on, with the account

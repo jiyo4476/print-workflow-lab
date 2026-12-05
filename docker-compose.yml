@@ -11,6 +11,12 @@
 # dropped in and inspected from the host, and retry and reprint still find a job's files after
 # the container is recreated.
 #
+# The app runs as uid:gid 1000:1000, not root, so on a Linux host those folders must be writable
+# by it. If they don't exist yet, Docker makes them as root: create them first (`mkdir -p
+# hotfolder work output error`), as the user who owns the checkout. If that user isn't 1000, set
+# PRINTLAB_UID and PRINTLAB_GID to `id -u` and `id -g`. Docker Desktop (Windows, macOS) needs none
+# of this.
+#
 # This is a demo, not a production setup: the database password is a fixed default and the app
 # has no login, so it is published on 127.0.0.1 only (PRINTLAB_BIND changes that).
 
@@ -34,6 +40,7 @@ services:
   app:
     build: .
     image: ${PRINTLAB_IMAGE:-printlab:local}
+    user: "${PRINTLAB_UID:-1000}:${PRINTLAB_GID:-1000}"
     depends_on:
       db:
         condition: service_healthy
@@ -47,6 +54,10 @@ services:
       PRINTLAB_DB_URL: jdbc:postgresql://db:5432/printlab
       PRINTLAB_DB_USER: printlab
       PRINTLAB_DB_PASSWORD: ${PRINTLAB_DB_PASSWORD:-printlab}
+      # Host names the app answers besides localhost, 127.0.0.1 and [::1], comma-separated
+      # (ports ignored): set it to the name you browse to if that isn't localhost. Any other
+      # Host gets 421, which stops DNS rebinding.
+      PRINTLAB_ALLOWED_HOSTS: ${PRINTLAB_ALLOWED_HOSTS:-}
     volumes:
       - ./config:/data/config:ro
       - ./workflows:/data/workflows:ro

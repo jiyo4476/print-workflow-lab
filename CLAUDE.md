@@ -124,7 +124,8 @@ report's line total rounded *down* to two decimals, in its own commit.
   `MapPropertiesStep` renames properties (all at once; every name comes from the YAML).
   `SetJobPropsFromTextFileStep` (first in every sample workflow's receive phase) reads the job
   ticket `<input>.jobprops` (`name=value` lines) from the work folder into job properties
-  (`PROTECTED` names such as `inputFileName` are ignored); no file is a no-op unless
+  (`PROTECTED` names, every job property the app sets such as `inputFileName` and
+  `parentJobId`, are ignored; a control character fails the job); no file is a no-op unless
   `required: true`. `ErrorFolder` moves a failed job's ticket next to its input.
   `RouteDocuments` sets the `queue` document
   property (queue names are folder names: safe characters, no trailing `.`, no Windows device
@@ -150,7 +151,11 @@ report's line total rounded *down* to two decimals, in its own commit.
   `run <workflow> [glob]` is a single `default` device on `hotfolder/`.
 - **`input/HotFolderWatcher`** hands off a file only once its size (and its ticket's) stops
   changing, never hands off `*.jobprops` tickets, and logs a non-matching file once while it
-  stays. Its handler must **claim** the file (move it out of the folder) before returning;
+  stays. Only plain files go (attributes read with `NOFOLLOW_LINKS`): a symbolic link, junction
+  or other special file, or an input whose ticket is one, is left and logged once (Q-23);
+  `JobIntake.claim` refuses them too, and `SetJobPropsFromTextFile` opens its ticket without
+  following a link. Tests that need a symlink use `testsupport/Symlinks.createOrSkip`, which
+  skips on Windows without the privilege. Its handler must **claim** the file (move it out of the folder) before returning;
   `JobIntake.claim` moves its `<input>.jobprops` ticket (name matched ignoring case) first and then the input into
   `work/<jobId>/`; if either move fails, both stay put. Because anything
   still in the folder is unclaimed, the watcher can safely rescan: at once on `OVERFLOW`, and every 5 s so a file whose claim failed (locked on
@@ -162,8 +167,21 @@ report's line total rounded *down* to two decimals, in its own commit.
   its timeout, interrupts, then allows `INTERRUPT_GRACE` (15 s). `JdbcJobStore` rewrites a job's
   documents when they changed since its last save, and always for a `COMPLETE` job; rewriting
   gives them new ids.
-- **`web/`** holds the servlets, registered with `@WebServlet` (there is no `web.xml`). Currently
-  only `GET /api/health`.
+- **`web/`** holds the servlets, registered with `@WebServlet`, and one filter, registered with
+  `@WebFilter` (there is no `web.xml`). `WorkflowContextListener` (`@WebListener`) reads
+  `PrintLabConfig` (environment first, then context params), starts the input devices and puts
+  `ApiServices` in a context attribute. Endpoints: `GET /api/health`; `JobsServlet`
+  (`GET /api/jobs`, `/api/jobs/{id}`, `/api/jobs/{id}/documents`, `POST /api/jobs/{id}/retry`);
+  `DocumentsServlet` (`GET /api/documents` search, `/{id}/file`, `/{id}/structure`,
+  `POST /api/documents/reprint`). Structure is parsed on the request thread, at most
+  `MAX_STRUCTURE_PARSES` (2) at once; more get 503 with `Retry-After` (Q-26). API servlets extend `JsonServlet`: JSON errors, no stack
+  traces, cross-site POSTs refused. `SecurityFilter` covers every path, static files included:
+  a `Host` other than `localhost`, `127.0.0.1`, `[::1]` or a name in `PRINTLAB_ALLOWED_HOSTS`
+  (ports ignored) gets 421 (DNS rebinding, Q-25), and every response sets
+  `X-Frame-Options: DENY`, `Content-Security-Policy: frame-ancestors 'none'` and `nosniff`; it
+  turns `sendError` into a one-line text body, so Tomcat's error page (with its version) never
+  shows for the app's own errors (the image also turns that page's report and version off).
+  Compose and the Jenkins deploy pass the host names they use.
 - **`afp/`** reads MO:DCA, following the MO:DCA Reference AFPC-0004-11. `AfpReader` is a
   streaming `Iterator<StructuredField>` (one field in memory; bad bytes throw
   `AfpFormatException` with the byte offset); it enforces lengths 8-32,767, splits off the
@@ -288,7 +306,8 @@ report's line total rounded *down* to two decimals, in its own commit.
   `TickingClock` (deterministic clock, +1 s per read), `AfpBytes` (builds AFP fields, TLEs and
   triplets as bytes), `PdfBytes` (builds a PDF from object text, with the xref offsets worked
   out), `ClassicPdf` (a seeded statement PDF, same bytes every time), `Barcodes` (renders a page and
-  decodes the `AddBarcode` symbol in a box). Always give the engine an `errorDir` under
+  decodes the `AddBarcode` symbol in a box), `Symlinks` (makes a symlink or skips the test where the
+  process can't). Always give the engine an `errorDir` under
   the temp folder.
   `web/TomcatTestServer` is embedded Tomcat on a random port for HTTP-level servlet tests.
   Fixtures go in `src/test/resources/fixtures/` and are loaded from the classpath. Update golden

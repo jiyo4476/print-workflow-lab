@@ -7,7 +7,8 @@
 #
 # Settings (environment):
 #   PRINTLAB_PORT     host port, as for `docker compose up` (default 8080)
-#   SMOKE_HOST        where that port is reachable (default localhost; `docker` behind dind)
+#   SMOKE_HOST        where that port is reachable (default localhost; `docker` behind dind);
+#                     also passed to the app as PRINTLAB_ALLOWED_HOSTS unless that is set
 #   PRINTLAB_BIND     address the port is published on (default 127.0.0.1 for localhost,
 #                     else 0.0.0.0, so a dind host's port is reachable from the agent)
 #   SMOKE_TIMEOUT     seconds to wait for health and for the jobs (default 120 each)
@@ -34,10 +35,18 @@ if [ "$host" = localhost ]; then
 else
     export PRINTLAB_BIND="${PRINTLAB_BIND:-0.0.0.0}"
 fi
+# The app answers only the Host names it is told about (besides localhost), so tell it this one.
+export PRINTLAB_ALLOWED_HOSTS="${PRINTLAB_ALLOWED_HOSTS:-$host}"
 base="http://$host:$port"
 
 PRINTLAB_DATA="$(mktemp -d "${TMPDIR:-/tmp}/printlab-smoke.XXXXXX")"
 export PRINTLAB_DATA
+# Made here: Docker would make missing bind-mount folders as root, and the app runs as uid 1000
+# (the Dockerfile), not root. The Jenkins user is uid 1000 too; for anyone else these throwaway
+# folders are opened to all.
+mkdir -p "$PRINTLAB_DATA/hotfolder" "$PRINTLAB_DATA/work" "$PRINTLAB_DATA/output" \
+    "$PRINTLAB_DATA/error"
+[ "$(id -u)" = 1000 ] || chmod 0777 "$PRINTLAB_DATA" "$PRINTLAB_DATA"/*
 compose() { docker compose -p "$project" "$@"; }
 # A command in the app container. MSYS_NO_PATHCONV stops Git Bash on Windows from rewriting the
 # container paths (/data/...) as Windows paths; elsewhere it does nothing.
@@ -50,7 +59,8 @@ finish() {
         compose logs --no-color --tail 100 app || true
     fi
     compose down -v --remove-orphans >/dev/null 2>&1 || true
-    # The container writes as root, so the folders may need the container to remove them.
+    # The container writes as uid 1000; for any other user the folders may need a container to
+    # remove them.
     rm -rf "$PRINTLAB_DATA" 2>/dev/null \
         || docker run --rm -v "$PRINTLAB_DATA:/d" alpine:3 rm -rf /d/hotfolder /d/work /d/output /d/error
     rm -rf "$PRINTLAB_DATA" 2>/dev/null || true

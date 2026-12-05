@@ -6,6 +6,7 @@ import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertThrows;
 import static org.junit.Assert.assertTrue;
 
+import dev.yjimmy.printlab.testsupport.Symlinks;
 import dev.yjimmy.printlab.workflow.Job;
 import java.io.IOException;
 import java.nio.file.FileAlreadyExistsException;
@@ -156,6 +157,42 @@ public class JobIntakeTest {
         assertFalse("the new file must not get the old ticket",
                 Files.exists(hot.resolve("run.pdf.jobprops")));
         assertEquals("input kept", "pdf", Files.readString(job.inputFile()));
+    }
+
+    @Test
+    public void symlinkedInputIsRefusedAndLeftInTheHotFolder() throws Exception {
+        Path root = tmp.getRoot().toPath();
+        Path hot = Files.createDirectories(root.resolve("hot"));
+        Path elsewhere = Files.writeString(root.resolve("elsewhere.pdf"), "not yours");
+        Path link = Symlinks.createOrSkip(hot.resolve("run.pdf"), elsewhere);
+        Path work = root.resolve("work");
+
+        IOException e = assertThrows(IOException.class, () -> new JobIntake(work).claim(link));
+
+        assertThat(e.getMessage()).contains("run.pdf", "link");
+        assertTrue("link left in the hot folder", Files.isSymbolicLink(link));
+        try (var left = Files.list(work)) {
+            assertThat(left).as("job folders left behind").isEmpty();
+        }
+    }
+
+    @Test
+    public void symlinkedTicketIsRefusedAndBothFilesStay() throws Exception {
+        Path root = tmp.getRoot().toPath();
+        Path hot = Files.createDirectories(root.resolve("hot"));
+        Path secret = Files.writeString(root.resolve("secret.env"), "DB_PASSWORD=hunter2");
+        Path ticket = Symlinks.createOrSkip(hot.resolve("run.pdf.jobprops"), secret);
+        Path file = Files.writeString(hot.resolve("run.pdf"), "pdf");
+        Path work = root.resolve("work");
+
+        IOException e = assertThrows(IOException.class, () -> new JobIntake(work).claim(file));
+
+        assertThat(e.getMessage()).contains("run.pdf.jobprops", "link");
+        assertEquals("input still in the hot folder", "pdf", Files.readString(file));
+        assertTrue("ticket link still in the hot folder", Files.isSymbolicLink(ticket));
+        try (var left = Files.list(work)) {
+            assertThat(left).as("job folders left behind").isEmpty();
+        }
     }
 
     @Test
