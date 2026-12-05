@@ -95,7 +95,8 @@ case-insensitively on Windows); nested folders are allowed because watching isn'
   `SetJobPropsFromTextFileStepTest.ticketCannotChangeWhatTheAppSetsAtIntake`, `AppDevicesTest.*`
 - Integration — `InputDevicesTest`: `pdfAndAfpDroppedInTheirFoldersRunTheirWorkflows`,
   `jobRecordsItsInputDevice`, `jobTicketTravelsWithItsInputOnAnyDevice`,
-  `badWorkflowFailsAtStartupNamingTheDevice`, `devicesSharingAFolderFailAtStartup`
+  `badWorkflowFailsAtStartupNamingTheDevice`, `devicesSharingAFolderFailAtStartup`,
+  `closeWaitsForARunningJobWithinItsTimeout`
 
 ## Risks and open questions
 

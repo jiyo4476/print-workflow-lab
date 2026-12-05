@@ -431,6 +431,7 @@ connectors with rules.
   - `jobRecordsItsInputDevice`
   - `jobTicketTravelsWithItsInputOnAnyDevice`
   - `badWorkflowFailsAtStartupNamingTheDevice`, `devicesSharingAFolderFailAtStartup`
+  - `closeWaitsForARunningJobWithinItsTimeout`
 
 ---
 

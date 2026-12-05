@@ -27,6 +27,7 @@ import java.util.concurrent.BlockingQueue;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.LinkedBlockingQueue;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicBoolean;
 import org.junit.After;
 import org.junit.Before;
 import org.junit.Rule;
@@ -253,6 +254,7 @@ public class InputDevicesTest {
                 .contains("reprint the documents again").doesNotContain("retry");
         assertThat(root.resolve("error").resolve(queued.id()).resolve("error.txt")).exists();
         assertEquals("done ran", 0, finished.getCount());
+        assertThat(done).as("jobs reported done").contains(queued);
     }
 
     private static StepRegistry sleepless() {
@@ -331,6 +333,58 @@ public class InputDevicesTest {
                 () -> devices.checkRetry("no-such-device", "split-and-index"));
         assertThrows(IllegalArgumentException.class, () -> devices.retry(
                 job(), "no-such-device", "split-and-index", () -> { }));
+    }
+
+    @Test
+    public void closeWaitsForARunningJobWithinItsTimeout() throws Exception {
+        CountDownLatch started = new CountDownLatch(1);
+        CountDownLatch release = new CountDownLatch(1);
+        AtomicBoolean interrupted = new AtomicBoolean();
+        InputDevice pdf = device("pdf-statements", "*.pdf", "statements");
+        StepRegistry registry = new StepRegistry();
+        registry.register("Wait", params -> job -> {
+            started.countDown();
+            try {
+                release.await();
+            } catch (InterruptedException e) {
+                interrupted.set(true);
+                throw e;
+            }
+        });
+        devices = new InputDevices(List.of(pdf),
+                file -> TestWorkflows.of(TestWorkflows.step("wait", "Wait")), registry,
+                root.resolve("work"), root.resolve("error"), TickingClock.oneSecondTicks(),
+                done::add, Duration.ofMillis(10), Duration.ofMillis(100));
+        Files.createDirectories(pdf.folder());
+        devices.receive("pdf-statements", Files.writeString(pdf.folder().resolve("a.pdf"), "a"));
+        assertThat(started.await(WAIT_SECONDS, TimeUnit.SECONDS)).isTrue();
+
+        Thread closer = new Thread(() -> {
+            try {
+                devices.close(Duration.ofSeconds(WAIT_SECONDS));
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+            }
+        }, "closer");
+        closer.start();
+        // Once close() waits (or returns), any interrupt of the job has already happened.
+        awaitWaitingOrDone(closer);
+        release.countDown();
+        closer.join(TimeUnit.SECONDS.toMillis(WAIT_SECONDS));
+
+        Job job = awaitJobs(1).get("a.pdf");
+        assertThat(interrupted).as("the running job was interrupted").isFalse();
+        assertEquals(job.errorMessage(), JobState.COMPLETE, job.state());
+    }
+
+    private static void awaitWaitingOrDone(Thread thread) throws InterruptedException {
+        long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(WAIT_SECONDS);
+        while (thread.getState() != Thread.State.TIMED_WAITING && thread.isAlive()
+                && System.nanoTime() < deadline) {
+            Thread.sleep(5);
+        }
+        assertThat(thread.getState()).as(thread.getName() + " state")
+                .isIn(Thread.State.TIMED_WAITING, Thread.State.TERMINATED);
     }
 
     /** A job that is not running: nothing is queued for it in these tests. */
