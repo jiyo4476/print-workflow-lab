@@ -7,7 +7,8 @@
 #
 # Settings (environment):
 #   PRINTLAB_PORT     host port, as for `docker compose up` (default 8080)
-#   SMOKE_HOST        where that port is reachable (default localhost; `docker` behind dind)
+#   SMOKE_HOST        where that port is reachable (default localhost; `docker` behind dind);
+#                     also passed to the app as PRINTLAB_ALLOWED_HOSTS unless that is set
 #   SMOKE_TIMEOUT     seconds to wait for health and for the jobs (default 120 each)
 #   SMOKE_PROJECT     the Compose project name (default printlab-smoke)
 #   SMOKE_BUILD       1 (default) builds the image first; 0 uses PRINTLAB_IMAGE as it is
@@ -27,6 +28,8 @@ timeout="${SMOKE_TIMEOUT:-120}"
 project="${SMOKE_PROJECT:-printlab-smoke}"
 image="${PRINTLAB_IMAGE:-printlab:local}"
 export PRINTLAB_IMAGE="$image"
+# The app answers only the Host names it is told about (besides localhost), so tell it this one.
+export PRINTLAB_ALLOWED_HOSTS="${PRINTLAB_ALLOWED_HOSTS:-$host}"
 base="http://$host:$port"
 
 PRINTLAB_DATA="$(mktemp -d "${TMPDIR:-/tmp}/printlab-smoke.XXXXXX")"

@@ -828,6 +828,10 @@ read from an environment variable first and a context parameter of the same name
 |---|---|
 | `PRINTLAB_HOME` | Base for `hotfolder/`, `work/`, `output/`, `error/` and `config/input-devices.yaml`. Relative paths in the devices file, the workflows, and a `WriteOutput` step's `outputDir` are taken from it |
 | `PRINTLAB_DB_URL`, `PRINTLAB_DB_USER`, `PRINTLAB_DB_PASSWORD` | As in [Saving jobs to PostgreSQL](#saving-jobs-to-postgresql) |
+| `PRINTLAB_ALLOWED_HOSTS` | Host names the app answers besides `localhost`, `127.0.0.1` and `[::1]`, comma-separated, ports ignored (for example `printlab.lan,docker`). A request for any other `Host` gets 421, which stops DNS rebinding. Set it to the name you browse to if that isn't localhost |
+
+Every response also says `X-Frame-Options: DENY`, `Content-Security-Policy: frame-ancestors
+'none'` and `X-Content-Type-Options: nosniff`, so the dashboard can't be framed.
 
 The engine and the hot folders start with the web app and stop when it's undeployed. Without
 `config/input-devices.yaml` under `PRINTLAB_HOME` the app starts with no hot folders.

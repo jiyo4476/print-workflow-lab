@@ -64,7 +64,10 @@ to present and easy to check.
 - **FR-6** A `LICENSE` file (MIT) is added.
 - **FR-7** Compose publishes the app on `${PRINTLAB_PORT:-8080}`
   ([Q-09](../OPEN_QUESTIONS.md#q-09--host-port)). `PRINTLAB_PORT` is listed in `.env.example` and
-  `docs/DEMO.md`, and the smoke test reads the same variable.
+  `docs/DEMO.md`, and the smoke test reads the same variable. The app answers only
+  `localhost` and the names in `PRINTLAB_ALLOWED_HOSTS`, which Compose passes through and the
+  smoke test sets to its `SMOKE_HOST` (PRD-14 FR-11,
+  [Q-24](../OPEN_QUESTIONS.md#q-24--which-host-names-the-app-answers)).
 - **FR-8** Compose sets `PRINTLAB_HOME` to `/data` and bind-mounts the repository's `config/` and
   `workflows/` there, read-only. A clean clone therefore watches all three input devices in
   `config/input-devices.yaml` and offers reprint (`workflows/reprint.yaml`).

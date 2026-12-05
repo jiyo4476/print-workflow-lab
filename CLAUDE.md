@@ -157,8 +157,18 @@ report's line total rounded *down* to two decimals, in its own commit.
   its timeout, interrupts, then allows `INTERRUPT_GRACE` (15 s). `JdbcJobStore` rewrites a job's
   documents when they changed since its last save, and always for a `COMPLETE` job; rewriting
   gives them new ids.
-- **`web/`** holds the servlets, registered with `@WebServlet` (there is no `web.xml`). Currently
-  only `GET /api/health`.
+- **`web/`** holds the servlets, registered with `@WebServlet`, and one filter, registered with
+  `@WebFilter` (there is no `web.xml`). `WorkflowContextListener` (`@WebListener`) reads
+  `PrintLabConfig` (environment first, then context params), starts the input devices and puts
+  `ApiServices` in a context attribute. Endpoints: `GET /api/health`; `JobsServlet`
+  (`GET /api/jobs`, `/api/jobs/{id}`, `/api/jobs/{id}/documents`, `POST /api/jobs/{id}/retry`);
+  `DocumentsServlet` (`GET /api/documents` search, `/{id}/file`, `/{id}/structure`,
+  `POST /api/documents/reprint`). API servlets extend `JsonServlet`: JSON errors, no stack
+  traces, cross-site POSTs refused. `SecurityFilter` covers every path, static files included:
+  a `Host` other than `localhost`, `127.0.0.1`, `[::1]` or a name in `PRINTLAB_ALLOWED_HOSTS`
+  (ports ignored) gets 421 (DNS rebinding, Q-24), and every response sets
+  `X-Frame-Options: DENY`, `Content-Security-Policy: frame-ancestors 'none'` and `nosniff`.
+  Compose and the Jenkins deploy pass the host names they use.
 - **`afp/`** reads MO:DCA, following the MO:DCA Reference AFPC-0004-11. `AfpReader` is a
   streaming `Iterator<StructuredField>` (one field in memory; bad bytes throw
   `AfpFormatException` with the byte offset); it enforces lengths 8-32,767, splits off the

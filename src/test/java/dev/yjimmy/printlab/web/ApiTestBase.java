@@ -67,6 +67,7 @@ abstract class ApiTestBase {
         reprints = new ReprintService(store, reprintQueue, tmp.resolve("work"), output);
         server = new TomcatTestServer(tmp)
                 .listener(new Services(new ApiServices(store, output, retries, reprints)))
+                .filter("security", new SecurityFilter(java.util.Set.of()), "/*")
                 .servlet("jobs", new JobsServlet(), "/api/jobs/*")
                 .servlet("documents", new DocumentsServlet(), "/api/documents/*")
                 .start();

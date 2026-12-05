@@ -40,6 +40,7 @@ are suggestions, not decisions: the PR that answers the question makes the call.
 | [Q-21](#q-21--what-units-do-the-barcode-position-and-size-use) | [PRD-12](prd/PRD-12-barcode-step.md) | What units do the barcode position and size use? | Points, from the top-left | **Decided:** points |
 | [Q-22](#q-22--links-and-special-files-in-hot-folders) | [PRD-06](prd/PRD-06-multiple-input-devices.md), [PRD-18](prd/PRD-18-docker-demo-and-polish.md) | What happens to a symbolic link in a hot folder, and who does the container run as? | Refuse links; run as non-root | **Answered:** refused at intake and in the ticket step; image runs as uid 1000 |
 | [Q-23](#q-23--property-names-the-app-sets-itself) | [PRD-15](prd/PRD-15-reprint-and-retry.md), [PRD-06](prd/PRD-06-multiple-input-devices.md) | Can a file or a ticket set a property the app sets itself? | No: reserve them | **Answered:** reprint drops `reprintMarked`; tickets can't set app-set job properties; splitter names a follow-up |
+| [Q-24](#q-24--which-host-names-the-app-answers) | [PRD-14](prd/PRD-14-rest-api-on-tomcat.md), [PRD-17](prd/PRD-17-dashboard-actions.md) | Which `Host` names does the app answer? | An allow-list in a filter | **Answered:** loopback names plus `PRINTLAB_ALLOWED_HOSTS`; 421 otherwise; anti-framing headers |
 
 ## PRD-02 — Routing rules and exception queue
 
@@ -545,3 +546,35 @@ the like read as app-set values until a later step replaced them.
     `reprintMarked`), as `SplitPdfByDPart` already does for three of them. Left out here because
     another branch changes `SplitAfpStep`.
 - **Status:** Answered (2026-12-05) · **PR:** security-review fixes (plan PRs 6, 15)
+
+### Q-24 — Which host names the app answers
+
+**Question:** `JsonServlet` refuses cross-site POSTs by comparing `Origin` with the request's own
+`Host`, and Tomcat's default host answers any `Host`. After a DNS rebind, an attacker's page is
+same-origin to the browser: the review got 200 for `GET /api/jobs` with `Host: evil.example`,
+and a POST with a matching `Origin` and `Sec-Fetch-Site: same-origin` got past the check. That
+works even with the app bound to 127.0.0.1. Separately, nothing stopped the dashboard being
+framed, and a framed dashboard's own POSTs are same-origin too (clickjacking).
+
+| Option | Pros | Cons |
+|---|---|---|
+| **A. Tomcat `<Host>` aliases with a catch-all default host that answers nothing** | No code. | Lives in `server.xml`, outside the WAR: Cargo, the image and any other Tomcat each need it, and tests can't see it. |
+| **B. A servlet filter with an allow-list from config** | In the WAR, so every deployment gets it; tested over HTTP; covers static files too. | One more setting to get right per deployment. |
+
+**Recommendation:** B, with the loopback names always allowed so a local run needs no setting.
+
+- **Answer:** B. `SecurityFilter` (`@WebFilter("/*")`) answers only `localhost`, `127.0.0.1`,
+  `[::1]` and the names in `PRINTLAB_ALLOWED_HOSTS` (comma-separated, ports and case ignored,
+  read through `PrintLabConfig` like the other settings). Anything else gets 421 Misdirected
+  Request on every path and method, with a JSON body under `/api`. It also sets
+  `X-Frame-Options: DENY`, `Content-Security-Policy: frame-ancestors 'none'` and
+  `X-Content-Type-Options: nosniff` on every response. A wider CSP (`default-src 'self'`) is
+  left for later: it needs checking against the dashboard in a browser.
+  - Compose passes `PRINTLAB_ALLOWED_HOSTS` through (empty by default: browse to localhost); the
+    Compose smoke test sets it to its `SMOKE_HOST` (`docker` in Jenkins).
+  - The Jenkins deploy takes it from a new `ALLOWED_HOSTS` parameter, default `docker`, the name
+    the deploy's smoke test uses (`docs/CI.md`).
+  - `/api/health` is checked like everything else. The image's `HEALTHCHECK` calls `localhost`.
+    PRD-20's k3s probes send the pod IP as `Host`, so they will need `httpHeaders` with
+    `Host: localhost`, or the probe address in the list.
+- **Status:** Answered (2026-12-05) · **PR:** security-review fixes (plan PRs 14, 17)

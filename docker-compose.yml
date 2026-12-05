@@ -50,6 +50,10 @@ services:
       PRINTLAB_DB_URL: jdbc:postgresql://db:5432/printlab
       PRINTLAB_DB_USER: printlab
       PRINTLAB_DB_PASSWORD: ${PRINTLAB_DB_PASSWORD:-printlab}
+      # Host names the app answers besides localhost, 127.0.0.1 and [::1], comma-separated
+      # (ports ignored): set it to the name you browse to if that isn't localhost. Any other
+      # Host gets 421, which stops DNS rebinding.
+      PRINTLAB_ALLOWED_HOSTS: ${PRINTLAB_ALLOWED_HOSTS:-}
     volumes:
       - ./config:/data/config:ro
       - ./workflows:/data/workflows:ro

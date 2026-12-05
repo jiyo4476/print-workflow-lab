@@ -108,9 +108,16 @@ runs no jobs. The job list shows what is already in the database; retry and repr
 | `BRANCH` | `main` | Branch to build in a plain pipeline job; a multibranch job ignores it |
 | `DEPLOY` | `true` | On `main`: build the image, deploy it, and smoke-test it |
 | `HOST_PORT` | `8086` | Port on the dind daemon the app is published on |
+| `ALLOWED_HOSTS` | `docker` | Host names the deployed app answers besides `localhost`, comma-separated; passed as `PRINTLAB_ALLOWED_HOSTS` |
 
 The app is reachable from Jenkins at `http://docker:<HOST_PORT>/`. dind publishes no ports
 to the host.
+
+The app answers only requests whose `Host` is `localhost`, `127.0.0.1`, `[::1]` or a name in
+`PRINTLAB_ALLOWED_HOSTS` (ports ignored); anything else gets 421 (PRD-14, DNS rebinding). The
+deploy's smoke test calls it as `docker`, so `ALLOWED_HOSTS` must keep `docker`. If you reach the
+deployed app by another name (a reverse proxy, a LAN name), add that name too, for example
+`docker,printlab.lan`. The Compose smoke test passes its own `SMOKE_HOST` the same way.
 
 ## Keeping versions in step
 

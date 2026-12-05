@@ -69,6 +69,12 @@ framework, is practice in request handling, status codes, streaming and lifecycl
 - **FR-9** Configuration: `PRINTLAB_HOME` (for `hotfolder/`, `work/`, `output/`, `error/`) and
   the JDBC URL, user and password, read from environment variables first, then context params.
 - **FR-10** The CLI keeps working.
+- **FR-11** Every request, the dashboard's files included, passes `SecurityFilter`
+  ([Q-24](../OPEN_QUESTIONS.md#q-24--which-host-names-the-app-answers)): a `Host` other than
+  `localhost`, `127.0.0.1`, `[::1]` or a name in `PRINTLAB_ALLOWED_HOSTS` (comma-separated, ports
+  ignored, read like FR-9) gets 421, JSON under `/api`. Every response carries
+  `X-Frame-Options: DENY`, `Content-Security-Policy: frame-ancestors 'none'` and
+  `X-Content-Type-Options: nosniff`.
 
 **Non-functional**
 - **NFR-1** `Cache-Control: no-store` on API responses.
@@ -90,6 +96,7 @@ framework, is practice in request handling, status codes, streaming and lifecycl
 | AC-3 | Errors are JSON with no stack traces | `JsonServletTest.*` |
 | AC-4 | The engine starts and stops with the web app; a dropped file becomes a job visible in the API | `WorkflowContextListenerTest.*` |
 | AC-5 | The job JSON shape is pinned | `ApiJsonShapeTest` |
+| AC-6 | Other Host names are refused on every path; responses can't be framed or sniffed | `SecurityFilterTest.*`, `PrintLabConfigTest.allowedHostsAreCommaSeparatedNamesWithPortsAndCaseIgnored` |
 
 ## Test plan
 
@@ -108,10 +115,17 @@ framework, is practice in request handling, status codes, streaming and lifecycl
 - Integration — `WorkflowContextListenerTest`: `startsWatcherOnStartupAndStopsItOnShutdown`,
   `fileDroppedInHotFolderBecomesAJobVisibleInApi`
 - Contract — `ApiJsonShapeTest`
+- Integration — `SecurityFilterTest` (raw socket, to choose the Host):
+  `requestsNamingAnotherHostAreRefusedOnEveryPath`,
+  `localNamesAndConfiguredHostsAreAnsweredOnAnyPort`, `aLookalikeOfAnAllowedHostIsRefused`,
+  `everyResponseForbidsFramingAndSniffing`. `ApiTestBase` puts the filter in front of every API
+  test.
 - Manual: `./mvnw package cargo:run`, drop a generated file, `curl /api/jobs`.
 
 ## Risks and open questions
 
+- **Decided (Q-24):** a security review showed DNS rebinding: Tomcat answered any `Host`, so a
+  rebound attacker page was same-origin and could read the API and post actions. FR-11 closes it.
 - Tomcat logs warnings about threads left running after undeploy. Treat any such warning in the
   manual check as a bug.
 
