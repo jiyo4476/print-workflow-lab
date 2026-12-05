@@ -202,7 +202,9 @@ report's line total rounded *down* to two decimals, in its own commit.
   `GraphicsState` tracks the CTM (`q`/`Q` stack, `cm`), the text state and the text matrices;
   `Matrix` uses the spec's row vectors (`a.multiply(b)` applies `a` first). `TextPositionExtractor`
   turns a page into `Glyph`s (top-left coordinates from the crop box, as regions use), following
-  form XObjects; fonts are `SimpleFont`s (`/Widths`, else the Standard 14 AFM files in the PDFBox
+  form XObjects; `Tf` looks its font up in the resources current when it runs and the state keeps
+  the font dictionary, so a form without its own `Tf` uses its caller's font (8.10.1, as PDFBox
+  does); fonts are `SimpleFont`s (`/Widths`, else the Standard 14 AFM files in the PDFBox
   jar; `SimpleEncoding` reads `encodings.txt`, Annex D). CID and Type 3 fonts, other encodings,
   built-in encodings (symbolic or embedded fonts with no base encoding), rotated pages and
   non-horizontal text throw `UnsupportedContentException`, never guessed text; a page's content

@@ -145,6 +145,41 @@ public class TextPositionTest {
         assertAt(glyphs.get(1), 0, 792);
     }
 
+    /**
+     * A form inherits the font the page's {@code Tf} chose (8.10.1), not whatever its own
+     * resources call by that name: here the form's /F1 is Courier with A renamed to Z. PDFBox
+     * gives "AB" at 72 and 78.67.
+     */
+    @Test
+    public void formWithoutTfUsesTheFontThePageChose() {
+        String courierZ = "<< /Type /Font /Subtype /Type1 /BaseFont /Courier /Encoding << /Differences [65 /Z] >> >>";
+        String formText = "BT 72 700 Td (AB) Tj ET";
+        PdfDocumentReader ownF1 = page("", "/F1 10 Tf /Fm1 Do", HELVETICA, new PdfBytes("1.4")
+                .stream(6, "/Subtype /Form /Resources << /Font << /F1 7 0 R >> >>", formText.getBytes(StandardCharsets.US_ASCII))
+                .object(7, courierZ));
+        List<Glyph> glyphs = glyphs(ownF1);
+
+        assertEquals("the page's Helvetica, not the form's /F1", "AB", text(glyphs));
+        assertAt(glyphs.get(0), 72, 92);
+        assertAt(glyphs.get(1), 78.67, 92);
+
+        PdfDocumentReader noFonts = page("", "/F1 10 Tf /Fm1 Do", HELVETICA, new PdfBytes("1.4")
+                .stream(6, "/Subtype /Form /Resources << >>", formText.getBytes(StandardCharsets.US_ASCII)));
+        assertEquals("a form with no /Font resources still has the page's font", "AB", text(glyphs(noFonts)));
+    }
+
+    /** And the other way: a font a form sets is gone once the form is drawn. */
+    @Test
+    public void fontAFormSetsIsUndoneAfterTheForm() {
+        String courierZ = "<< /Type /Font /Subtype /Type1 /BaseFont /Courier /Encoding << /Differences [65 /Z] >> >>";
+        PdfDocumentReader pdf = page("", "/F1 10 Tf /Fm1 Do BT 72 700 Td (A) Tj ET", HELVETICA, new PdfBytes("1.4")
+                .stream(6, "/Subtype /Form /Resources << /Font << /F1 7 0 R >> >>",
+                        "/F1 10 Tf BT 72 600 Td (A) Tj ET".getBytes(StandardCharsets.US_ASCII))
+                .object(7, courierZ));
+
+        assertEquals("the form's Courier, then the page's Helvetica again", "ZA", text(glyphs(pdf)));
+    }
+
     @Test
     public void imagesAndMissingXObjectsAreSkipped() {
         PdfDocumentReader pdf = page("", "/Fm1 Do /Nope Do BT /F1 10 Tf (A) Tj ET", HELVETICA,

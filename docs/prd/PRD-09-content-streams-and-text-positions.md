@@ -122,7 +122,11 @@ metadata (PRD-10) are more reliable than reading text off the page.
   (`Tc`, `Tw`, `Tz`, `TL`, `Tf`, and `Ts`, which costs nothing), and the text and text line
   matrices. `q`/`Q` saves the text state parameters (they're part of the graphics state, 8.4)
   but not the text matrices; `BT` resets those. A `Q` with nothing saved is ignored, as viewers
-  do. A state operator with the wrong operands fails with its offset.
+  do. A state operator with the wrong operands fails with its offset. `Tf` looks its font up in
+  the resources current when it runs, and the state keeps that font object, not just its name:
+  a form XObject inherits the font (8.10.1), so text a form shows without its own `Tf` uses its
+  caller's font even when the form's resources give the same name to another font, as PDFBox
+  does.
 - **`Matrix` follows the spec's row-vector convention**: `a.multiply(b)` applies `a` first, so
   `cm` is `new × CTM` and a glyph's text rendering matrix is `[Tfs×Th 0 0 Tfs 0 Trise] × Tm × CTM`.
 - **Widths**: a font's `/FirstChar` and `/Widths` (then `/MissingWidth`, else 0); a Standard 14
@@ -190,11 +194,12 @@ metadata (PRD-10) are more reliable than reading text off the page.
   `unmatchedAndUnknownOperatorsAreNoted`
 - Unit — `GraphicsStateTest`: `qAndQRestoreState`, `cmConcatenatesInCorrectOrder`,
   `tdMovesLineMatrix`, `tStarUsesLeading`, `textRenderingMatrixScalesAndRises`,
-  `wrongOperandsFailWithTheirOffset`
+  `wrongOperandsFailWithTheirOffset`, `fontSetAfterTfIsSavedAndRestored`
 - Unit — `TextPositionTest`: `accountNumberFoundAtGeneratorPosition`,
   `tjKerningShiftsFollowingGlyphs`, `glyphsAdvanceByTheirAfmWidths`,
   `charAndWordSpacingAndHorizontalScaling`, `ctmAndCropBoxMoveTheOrigin`,
-  `textInAFormXObjectIsFound`, `widthsArrayAndDifferencesAreRead`,
+  `textInAFormXObjectIsFound`, `formWithoutTfUsesTheFontThePageChose`,
+  `fontAFormSetsIsUndoneAfterTheForm`, `widthsArrayAndDifferencesAreRead`,
   `standard14CodesOutsideWidthsUseTheAfm`, `formsDrawnOverAndOverFailPastTheContentLimit`
 - Unit — `RegionTextExtractorTest`: `aGlyphBelongsWhereItsBaselineStarts`,
   `overlappingRegionsEachGetTheirGlyphs`, `linesAreInReadingOrder`, `wordGapsBecomeSpaces`,

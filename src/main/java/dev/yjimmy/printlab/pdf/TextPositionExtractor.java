@@ -26,7 +26,9 @@ import java.util.Map;
  * {@value #MAX_GLYPHS} glyphs. Text must run left to right along a
  * horizontal baseline: text that {@code cm}, {@code Tm} or a form's {@code /Matrix} turns
  * fails rather than come out one glyph per line. Fonts are {@link SimpleFont}s; any other font
- * throws {@link UnsupportedContentException}.
+ * throws {@link UnsupportedContentException}. {@code Tf} looks its font up in the resources
+ * current when it runs, and the font object is kept in the graphics state, so a form that shows
+ * text without its own {@code Tf} uses the font its caller chose, as PDFBox does.
  */
 public final class TextPositionExtractor {
 
@@ -108,9 +110,12 @@ public final class TextPositionExtractor {
             for (Operation op = parser.next(); op != null; op = parser.next()) {
                 state.apply(op);
                 switch (op.operator()) {
-                    case "Tj", "'" -> show(op, resources, string(op, 0));
-                    case "\"" -> show(op, resources, string(op, 2));
-                    case "TJ" -> showArray(op, resources);
+                    // The name is looked up now, in the resources Tf runs with; a form inherits the font.
+                    case "Tf" -> state.setFont(pdf.resolve(resource(resources, "Font", state.fontName()))
+                            instanceof PdfDictionary font ? font : null);
+                    case "Tj", "'" -> show(op, string(op, 0));
+                    case "\"" -> show(op, string(op, 2));
+                    case "TJ" -> showArray(op);
                     case "Do" -> form(op, resources, depth);
                     default -> {
                         // State only, or nothing to do with text.
@@ -119,13 +124,13 @@ public final class TextPositionExtractor {
             }
         }
 
-        private void showArray(Operation op, PdfDictionary resources) {
+        private void showArray(Operation op) {
             if (op.operands().size() != 1 || !(op.operands().get(0) instanceof PdfArray array)) {
                 throw new PdfFormatException(op.offset(), "'TJ' needs one array, not " + op.operands());
             }
             for (PdfObject item : array.items()) {
                 if (item instanceof PdfString text) {
-                    show(op, resources, text);
+                    show(op, text);
                 } else if (item instanceof PdfNumber adjustment) {
                     state.advance(-adjustment.doubleValue() / 1000 * state.fontSize() * state.horizontalScaling());
                 } else {
@@ -134,8 +139,8 @@ public final class TextPositionExtractor {
             }
         }
 
-        private void show(Operation op, PdfDictionary resources, PdfString text) {
-            SimpleFont font = font(op, resources);
+        private void show(Operation op, PdfString text) {
+            SimpleFont font = font(op);
             double size = state.fontSize();
             double scaling = state.horizontalScaling();
             for (byte b : text.bytes()) {
@@ -159,13 +164,14 @@ public final class TextPositionExtractor {
             }
         }
 
-        private SimpleFont font(Operation op, PdfDictionary resources) {
+        /** The font the last {@code Tf} chose, as it was looked up then. */
+        private SimpleFont font(Operation op) {
             String name = state.fontName();
             if (name == null) {
                 throw new PdfFormatException(op.offset(), "text is shown before any 'Tf' sets a font");
             }
-            PdfObject entry = pdf.resolve(resource(resources, "Font", name));
-            if (!(entry instanceof PdfDictionary dictionary)) {
+            PdfDictionary dictionary = state.font();
+            if (dictionary == null) {
                 throw new PdfFormatException(op.offset(), "font " + new PdfName(name) + " isn't in the /Font resources");
             }
             return fonts.computeIfAbsent(dictionary, d -> SimpleFont.from(pdf, d));

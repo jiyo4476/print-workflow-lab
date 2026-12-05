@@ -18,12 +18,16 @@ import java.util.Deque;
  * {@code q}/{@code Q} saves and restores them; the text matrix and text line matrix don't, and
  * {@code BT} resets both to the identity. A {@code Q} with nothing saved is ignored, as viewers
  * do. An operator with the wrong operands fails with its offset.
+ *
+ * <p>{@code Tf} records the font's name; the caller, which has the resources, adds the font
+ * dictionary that name stands for at that moment ({@link #setFont}), and it is saved and restored
+ * with the rest.
  */
 public final class GraphicsState {
 
     /** What {@code q} saves. {@code horizontalScaling} is {@code Tz / 100}. */
     private record Saved(Matrix ctm, double charSpacing, double wordSpacing, double horizontalScaling,
-            double leading, String fontName, double fontSize, double rise) {
+            double leading, String fontName, PdfDictionary font, double fontSize, double rise) {
     }
 
     private Matrix ctm = Matrix.IDENTITY;
@@ -32,6 +36,7 @@ public final class GraphicsState {
     private double horizontalScaling = 1;
     private double leading;
     private String fontName;
+    private PdfDictionary font;
     private double fontSize;
     private double rise;
 
@@ -59,8 +64,9 @@ public final class GraphicsState {
                 if (!(op.operands().get(0) instanceof PdfName name)) {
                     throw bad(op, "a font name and a size");
                 }
-                fontName = name.name();
                 fontSize = number(op, 1, 2);
+                fontName = name.name();
+                font = null; // Until the caller looks the name up and calls setFont.
             }
             case "Td" -> moveLine(number(op, 0, 2), number(op, 1, 2));
             case "TD" -> {
@@ -90,7 +96,7 @@ public final class GraphicsState {
 
     /** Saves the graphics state, as {@code q} does; a form XObject is drawn between this and {@link #restore}. */
     public void save() {
-        stack.push(new Saved(ctm, charSpacing, wordSpacing, horizontalScaling, leading, fontName, fontSize, rise));
+        stack.push(new Saved(ctm, charSpacing, wordSpacing, horizontalScaling, leading, fontName, font, fontSize, rise));
     }
 
     /** Restores the last saved state, as {@code Q} does; nothing saved, nothing happens. */
@@ -103,6 +109,7 @@ public final class GraphicsState {
             horizontalScaling = s.horizontalScaling();
             leading = s.leading();
             fontName = s.fontName();
+            font = s.font();
             fontSize = s.fontSize();
             rise = s.rise();
         }
@@ -164,6 +171,20 @@ public final class GraphicsState {
     /** The font's name in the resources ({@code F1} for {@code /F1 10 Tf}), or null before any {@code Tf}. */
     public String fontName() {
         return fontName;
+    }
+
+    /**
+     * The font dictionary the last {@code Tf} chose, or null if none was set. Keeping the font, not
+     * only its name, matters: a form XObject inherits it (ISO 32000-1, 8.10.1), while the form's
+     * own resources may use the same name for another font or have no fonts at all.
+     */
+    public PdfDictionary font() {
+        return font;
+    }
+
+    /** Sets the font that {@link #fontName()} names in the resources current at {@code Tf}; null if none. */
+    public void setFont(PdfDictionary font) {
+        this.font = font;
     }
 
     public double fontSize() {

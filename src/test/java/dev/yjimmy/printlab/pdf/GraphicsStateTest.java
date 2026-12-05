@@ -42,6 +42,21 @@ public class GraphicsStateTest {
         assertEquals("size after Q", 10, inside.fontSize(), 0);
     }
 
+    /** The font dictionary the caller sets after Tf is saved by q, restored by Q and cleared by the next Tf. */
+    @Test
+    public void fontSetAfterTfIsSavedAndRestored() {
+        PdfDictionary helvetica = PdfDictionary.of();
+        GraphicsState state = run("/F1 10 Tf");
+        state.setFont(helvetica);
+        state.apply(ContentStreamParser.parse("q /F2 9 Tf".getBytes(StandardCharsets.US_ASCII)).get(0));
+
+        assertEquals("q keeps the font", helvetica, state.font());
+        ContentStreamParser.parse("/F2 9 Tf".getBytes(StandardCharsets.US_ASCII)).forEach(state::apply);
+        assertEquals("a new Tf clears it until the caller sets it", null, state.font());
+        state.restore();
+        assertThat(state.font()).as("Q brings back the saved font").isSameAs(helvetica);
+    }
+
     /** The text matrices aren't part of the graphics state: q/Q leaves them alone. */
     @Test
     public void textMatricesSurviveQ() {
