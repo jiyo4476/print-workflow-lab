@@ -36,7 +36,7 @@ are suggestions, not decisions: the PR that answers the question makes the call.
 | [Q-17](#q-17--how-jenkins-reaches-the-local-docker) | [PRD-19](prd/PRD-19-jenkins-ci.md) | How does Jenkins reach its local Docker? | Docker-in-Docker sidecar | **Decided:** Jenkins in Docker with a dind sidecar |
 | [Q-18](#q-18--draw-the-barcode-as-an-image-or-as-vector-shapes) | [PRD-12](prd/PRD-12-barcode-step.md) | Draw the barcode as an image or as vector shapes? | Vector shapes | **Decided:** vector |
 | [Q-19](#q-19--where-in-the-workflow-does-addbarcode-run) | [PRD-12](prd/PRD-12-barcode-step.md) | Where in the workflow does `AddBarcode` run? | `print` phase, before `write-output` | **Decided:** `print`, before `write-output` |
-| [Q-20](#q-20--what-does-sequence-mean) | [PRD-12](prd/PRD-12-barcode-step.md) | What does `${sequence}` mean? | Mailing order, renumbered after presort | **Decided:** mailing order |
+| [Q-20](#q-20--what-does-sequence-mean) | [PRD-12](prd/PRD-12-barcode-step.md) | What does `${sequence}` mean? | Mailing order, renumbered after presort | **Decided:** mailing order; amended: barcodes after routing use `${queuePosition}` |
 | [Q-21](#q-21--what-units-do-the-barcode-position-and-size-use) | [PRD-12](prd/PRD-12-barcode-step.md) | What units do the barcode position and size use? | Points, from the top-left | **Decided:** points |
 | [Q-22](#q-22--formulas-in-documentscsv) | [PRD-02](prd/PRD-02-routing-rules-and-exception-queue.md) | How does `documents.csv` stop a spreadsheet running values as formulas? | Prefix `'` and quote; leave plain numbers alone | **Answered:** prefix and quote, always on |
 
@@ -213,6 +213,17 @@ Which should the barcode carry?
   is the mailing order. This changes the `sequence` column in `documents.csv`, and the PR must
   update the existing tests that check it.
 - **Status:** Decided (2026-11-25) · **PR:** plan PR 12
+- **Amended (2026-12-05):** this answer didn't consider routing. Each queue is its own print
+  file, and `sequence` numbers the whole job, so the `standard` print file's barcodes skipped
+  every number presort gave to an exception, and an inserter reads a skipped number as a missing
+  piece. `${sequence}` keeps its meaning (the job's mailing order, and the `sequence` column), and
+  a new placeholder, `${queuePosition}`, is the document's 1-based place within its own queue in
+  output order: the same number as its file (`standard/00003.pdf`) and the `position` column of
+  `documents.csv`. Documents with no queue are counted together. `workflows/statements.yaml` now
+  encodes `${jobId}|${queue}|${queuePosition}|${page}|${pageCount}|${accountNumber}`. Tested by
+  `AddBarcodeStepTest.queuePositionNumbersEachQueueFromOneWithNoGaps` and
+  `RoutingWorkflowTest.standardQueueBarcodesRunFromOneWithNoGaps`. **PR:** review fix
+  (`fix/doc-steps-review`)
 
 ### Q-21 — What units do the barcode position and size use?
 

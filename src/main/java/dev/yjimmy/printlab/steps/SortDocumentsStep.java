@@ -13,7 +13,8 @@ import java.util.Map;
  *
  * <p>After sorting, documents are renumbered 1..N in the new order, so {@code sequence} is the
  * document's position in mailing order (what {@code ${sequence}} in an {@code AddBarcode}
- * template reads, and the {@code sequence} column of {@code documents.csv}). The number a
+ * template reads, and the {@code sequence} column of {@code documents.csv}). That is the order
+ * across the whole job; after routing, a queue's own order is {@code ${queuePosition}}. The number a
  * document had before sorting is kept as {@link Document#inputSequence()}, which is written to
  * {@code documents.csv} as {@code inputSequence}. Ties are broken by that input position, so a
  * second presort still keeps ties in input order.

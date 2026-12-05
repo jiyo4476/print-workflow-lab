@@ -4,6 +4,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.junit.Assert.assertEquals;
 
 import dev.yjimmy.printlab.testdata.StatementPdfGenerator;
+import dev.yjimmy.printlab.testsupport.Barcodes;
 import dev.yjimmy.printlab.testsupport.TestJobs;
 import dev.yjimmy.printlab.testsupport.TestWorkflows;
 import dev.yjimmy.printlab.testsupport.TickingClock;
@@ -18,6 +19,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.stream.Collectors;
+import java.util.stream.IntStream;
 import java.util.stream.Stream;
 import org.junit.BeforeClass;
 import org.junit.ClassRule;
@@ -112,6 +114,27 @@ public class RoutingWorkflowTest {
         Map<Integer, String> jobQueues = job.documents().stream()
                 .collect(Collectors.toMap(Document::sequence, d -> d.property("queue")));
         assertThat(csvQueues).isEqualTo(jobQueues);
+    }
+
+    @Test
+    public void standardQueueBarcodesRunFromOneWithNoGaps() throws Exception {
+        // The exceptions are presorted in among the standard statements, so the job-wide
+        // sequence has gaps in the standard print file; the barcode must not.
+        List<Integer> standardSequences = byQueue().get("standard").stream()
+                .map(Document::sequence).toList();
+        assertThat(standardSequences).as("job order has gaps in the standard queue")
+                .isNotEqualTo(IntStream.rangeClosed(1, standardSequences.size()).boxed().toList());
+
+        List<Integer> barcodePositions = new ArrayList<>();
+        for (int n = 1; n <= standardSequences.size(); n++) {
+            Path file = jobOut.resolve("standard").resolve(String.format("%05d.pdf", n));
+            // statements.yaml: '${jobId}|${queue}|${queuePosition}|${page}|...' at [72, 700], 72 pt
+            String[] fields = Barcodes.decode(file, 0, 72, 700, 72).split("\\|");
+            assertEquals(file + " queue", "standard", fields[1]);
+            barcodePositions.add(Integer.parseInt(fields[2]));
+        }
+        assertThat(barcodePositions)
+                .isEqualTo(IntStream.rangeClosed(1, standardSequences.size()).boxed().toList());
     }
 
     /** Splits one CSV line, honouring double-quoted fields ("Denver, CO 80202"). */

@@ -131,7 +131,9 @@ report's line total rounded *down* to two decimals, in its own commit.
   and `file` columns are reserved (a property with one of those names fails the step). A CSV
   value or column name starting with `=`, `+`, `-`, `@`, tab or CR gets a leading `'` and is
   quoted, so a spreadsheet never runs it as a formula; plain numbers (`-12.50`) are left alone
-  (Q-22).
+  (Q-22). In an `AddBarcode` template, `${sequence}` is the job-wide mailing order and
+  `${queuePosition}` the 1-based place in the document's queue (WriteOutput's `position`); after
+  routing, barcodes use `${queuePosition}`, since each queue is its own print file (Q-20).
 - **`input/`**: `InputDeviceConfig` loads `config/input-devices.yaml` (`{name, folder, glob,
   workflow}`) and validates it: unique names, **one device per folder** (compared normalized,
   case-insensitively on Windows), valid globs, existing workflow files. `InputDevices` builds
@@ -273,7 +275,8 @@ report's line total rounded *down* to two decimals, in its own commit.
   `WriteOutput.outputDir`), `RecordingStep` (records calls, can throw on the Nth call),
   `TickingClock` (deterministic clock, +1 s per read), `AfpBytes` (builds AFP fields, TLEs and
   triplets as bytes), `PdfBytes` (builds a PDF from object text, with the xref offsets worked
-  out), `ClassicPdf` (a seeded statement PDF, same bytes every time). Always give the engine an `errorDir` under
+  out), `ClassicPdf` (a seeded statement PDF, same bytes every time), `Barcodes` (renders a page and
+  decodes the `AddBarcode` symbol in a box). Always give the engine an `errorDir` under
   the temp folder.
   `web/TomcatTestServer` is embedded Tomcat on a random port for HTTP-level servlet tests.
   Fixtures go in `src/test/resources/fixtures/` and are loaded from the classpath. Update golden

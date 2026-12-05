@@ -20,7 +20,8 @@ a feature you can show working end to end: generate, stamp, then scan with a pho
 
 - **Workflow designer** adds `AddBarcode` with template
   `${jobId}|${sequence}|${page}|${pageCount}|${accountNumber}` at a fixed position in the
-  margin.
+  margin; after routing, `${jobId}|${queue}|${queuePosition}|${page}|${pageCount}|${accountNumber}`
+  (FR-10).
 - **Operator** scans a page with a phone app and reads back "page 2 of 3 for account
   1234567890".
 
@@ -39,8 +40,8 @@ a feature you can show working end to end: generate, stamp, then scan with a pho
 ## Requirements
 
 **Functional**
-- **FR-1** Template placeholders: `${jobId}`, `${sequence}`, `${page}`, `${pageCount}`, and any
-  document property (`${accountNumber}`).
+- **FR-1** Template placeholders: `${jobId}`, `${sequence}`, `${queuePosition}` (FR-10),
+  `${page}`, `${pageCount}`, and any document property (`${accountNumber}`, `${queue}`).
 - **FR-2** An unknown placeholder fails the job before any output is saved, naming the placeholder
   and the document. Document property names are only known when a job runs, so this can't be
   checked when the workflow loads.
@@ -56,6 +57,11 @@ a feature you can show working end to end: generate, stamp, then scan with a pho
 - **FR-8** `${sequence}` is the document's position after presort, numbered 1..N in mailing order.
   Presort renumbers documents, so the `sequence` column in `documents.csv` also changes to mailing
   order ([Q-20](../OPEN_QUESTIONS.md#q-20--what-does-sequence-mean)).
+- **FR-10** `${queuePosition}` is the document's 1-based position within its queue, in output
+  order: the number `WriteOutput` gives its file and its `position` column. Each queue is its own
+  print file, so after routing this is the number an inserter checks; `${sequence}` would skip
+  every document routed elsewhere, which reads as missing pieces (Q-20, amended). The sample
+  `statements.yaml` uses it.
 - **FR-9** `position` and `size` are in points, from the top-left of the page, like `SplitPdf`
   regions. `position` is the symbol's top-left corner; `size` is the box it is scaled into, with
   square modules, so the symbol may be smaller than the box in one direction ([Q-21](../OPEN_QUESTIONS.md#q-21--what-units-do-the-barcode-position-and-size-use)).
@@ -84,6 +90,7 @@ a feature you can show working end to end: generate, stamp, then scan with a pho
 | AC-4 | Content stream draws the modules with `re`/`f` at the configured position and size, in points (PRD-09 is merged) | `barcodeDrawnAsVectorAtConfiguredPosition` |
 | AC-6 | `${sequence}` follows mailing order after presort, and `documents.csv` matches | `sequenceIsMailingOrderAfterPresort` |
 | AC-5 | Preflight still passes after stamping | `preflightStillPassesAfterStamping` |
+| AC-7 | `${queuePosition}` runs 1..n with no gaps in each queue's print file | `AddBarcodeStepTest.queuePositionNumbersEachQueueFromOneWithNoGaps`, `RoutingWorkflowTest.standardQueueBarcodesRunFromOneWithNoGaps` |
 
 ## Test plan
 
