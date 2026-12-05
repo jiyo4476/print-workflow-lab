@@ -57,9 +57,13 @@ public final class TextPositionExtractor {
     /** Every character {@code page} draws, in the order the content draws them. */
     public List<Glyph> glyphs(PdfPage page) {
         PdfObject rotate = pdf.resolve(page.dictionary().get("Rotate"));
-        if (rotate instanceof PdfNumber degrees && Math.floorMod(degrees.intValue(), 360) != 0) {
-            throw new UnsupportedContentException("page " + page.number() + " is rotated (/Rotate "
-                    + degrees + "); only unrotated pages are read");
+        if (rotate instanceof PdfNumber degrees) {
+            int whole = degrees.wholeIntValue().orElseThrow(() -> new UnsupportedContentException("page "
+                    + page.number() + " has /Rotate " + degrees + ", which isn't a whole number of degrees"));
+            if (Math.floorMod(whole, 360) != 0) {
+                throw new UnsupportedContentException("page " + page.number() + " is rotated (/Rotate "
+                        + degrees + "); only unrotated pages are read");
+            }
         }
         double[] box = box(page);
         Run run = new Run(page.number(), box[0], box[3]);

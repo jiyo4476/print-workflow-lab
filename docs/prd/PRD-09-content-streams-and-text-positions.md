@@ -150,6 +150,10 @@ metadata (PRD-10) are more reliable than reading text off the page.
   encoding), a non-standard font without `/Widths`. Pages with `/Rotate` other than 0, and text
   that `cm`, `Tm` or a form's `/Matrix` turns off a horizontal left-to-right baseline, are
   reported too (skewed and upside-down text is read). `ToUnicode` maps aren't read.
+  Where an integer belongs (`/Rotate`, `/Flags`, `/FirstChar`, a `/Differences` code), a whole
+  real such as `0.0` or `32.0` is read as PDFBox reads it (`PdfNumber.wholeIntValue`); a
+  fraction or a value past an `int` is reported the same way, never an `ArithmeticException`, so
+  `dump-text` ends with `% stopped:`.
 - **Form XObjects are followed** (with their `/Matrix` and `/Resources`, 20 levels deep at most,
   so a form that draws itself fails): text inside a form is region text like any other, and
   PDFBox reads it, so skipping it would silently lose index values. The page and every form
@@ -218,7 +222,9 @@ metadata (PRD-10) are more reliable than reading text off the page.
 - Workflow — `BuiltinExtractorWorkflowTest.documentsCsvIsIdenticalWithEitherExtractor`
 - Limitation — `TextPositionTest.cidFontReportedAsUnsupportedNotGarbled`,
   `otherFontsTheExtractorCantReadAreReported`, `builtInEncodingsAreReportedNotGuessed`,
-  `rotatedPagesAreReported`, `textThatIsNotHorizontalIsReported`;
+  `rotatedPagesAreReported`, `textThatIsNotHorizontalIsReported`,
+  `wholeRealNumbersAreReadAsIntegers`, `fractionalOrHugeIntegersAreReported`;
+  `DumpTextTest.fractionalRotateStopsTheDumpWithANote`;
   `SplitPdfStepTest.builtinExtractorFailsOnAPageItCantRead`
 
 ## Risks and open questions

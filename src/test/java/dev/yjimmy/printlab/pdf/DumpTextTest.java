@@ -78,6 +78,14 @@ public class DumpTextTest {
     }
 
     @Test
+    public void fractionalRotateStopsTheDumpWithANote() {
+        PdfDocumentReader pdf = TextPositionTest.page("/Rotate 0.5", "BT /F1 10 Tf (A) Tj ET",
+                TextPositionTest.HELVETICA, new PdfBytes("1.4"));
+
+        assertThat(dump(pdf, 1, false)).endsWith("% stopped: page 1 has /Rotate 0.5, which isn't a whole number of degrees\n");
+    }
+
+    @Test
     public void qNestedTooDeepStopsTheDumpWithANote() {
         String content = "q\n".repeat(GraphicsState.MAX_DEPTH + 1) + "BT /F1 10 Tf (A) Tj ET";
 

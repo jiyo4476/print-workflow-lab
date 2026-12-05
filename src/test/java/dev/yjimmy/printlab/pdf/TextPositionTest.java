@@ -335,6 +335,45 @@ public class TextPositionTest {
                 glyphs(page("/Rotate 360", "BT /F1 10 Tf (A) Tj ET", HELVETICA, new PdfBytes("1.4"))).size());
     }
 
+    /** Writers emit 0.0 and 32.0 where an integer belongs; PDFBox reads whole reals, and so do we. */
+    @Test
+    public void wholeRealNumbersAreReadAsIntegers() {
+        String content = "BT /F1 10 Tf (AB) Tj ET";
+        assertEquals("/Rotate 0.0", "AB", text(glyphs(page("/Rotate 0.0", content, HELVETICA, new PdfBytes("1.4")))));
+        assertThat(assertThrows(UnsupportedContentException.class,
+                () -> glyphs(page("/Rotate 90.0", content, HELVETICA, new PdfBytes("1.4")))).getMessage())
+                .contains("page 1 is rotated (/Rotate 90.0)");
+
+        String font = "<< /Subtype /TrueType /BaseFont /ABCDEF+Custom /FirstChar 65.0 /Widths [500 600]"
+                + " /FontDescriptor << /Flags 32.0 >>"
+                + " /Encoding << /BaseEncoding /WinAnsiEncoding /Differences [65.0 /C] >> >>";
+        List<Glyph> glyphs = glyphs(page("", content, font, new PdfBytes("1.4")));
+        assertEquals("/Differences code 65.0", "CB", text(glyphs));
+        assertEquals("/FirstChar 65.0", 6, glyphs.get(1).width(), 1e-9);
+    }
+
+    /** A fraction or an overflow where an integer belongs is reported, not an ArithmeticException. */
+    @Test
+    public void fractionalOrHugeIntegersAreReported() {
+        String content = "BT /F1 10 Tf (A) Tj ET";
+        assertThat(assertThrows(UnsupportedContentException.class,
+                () -> glyphs(page("/Rotate 0.5", content, HELVETICA, new PdfBytes("1.4")))).getMessage())
+                .contains("page 1 has /Rotate 0.5, which isn't a whole number");
+        assertThat(assertThrows(UnsupportedContentException.class,
+                () -> glyphs(page("/Rotate 99999999999", content, HELVETICA, new PdfBytes("1.4")))).getMessage())
+                .contains("/Rotate 99999999999");
+
+        String widths = " /Widths [500] /Encoding /WinAnsiEncoding";
+        assertThat(unsupported("<< /Subtype /TrueType /BaseFont /Custom /FirstChar 65.5" + widths + " >>"))
+                .contains("unsupported font Custom: /FirstChar 65.5 isn't a whole number");
+        assertThat(unsupported("<< /Subtype /TrueType /BaseFont /Custom /FirstChar 65" + widths
+                + " /FontDescriptor << /Flags 32.5 >> >>")).contains("/Flags 32.5 isn't a whole number");
+        assertThat(unsupported("<< /Subtype /Type1 /BaseFont /Helvetica /Encoding << /Differences [65.5 /B] >> >>"))
+                .contains("a font's /Differences array has code 65.5, which isn't a whole number");
+        assertThat(unsupported("<< /Subtype /Type1 /BaseFont /Helvetica /Encoding << /Differences [99999999999 /B] >> >>"))
+                .contains("code 99999999999");
+    }
+
     @Test
     public void malformedTextOperatorsFailWithTheirOffset() {
         assertThat(assertThrows(PdfFormatException.class, () -> glyphs("BT (A) Tj ET")).getMessage())

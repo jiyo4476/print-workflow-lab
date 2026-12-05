@@ -210,7 +210,9 @@ report's line total rounded *down* to two decimals, in its own commit.
   does); fonts are `SimpleFont`s (`/Widths`, else the Standard 14 AFM files in the PDFBox
   jar; `SimpleEncoding` reads `encodings.txt`, Annex D). CID and Type 3 fonts, other encodings,
   built-in encodings (symbolic or embedded fonts with no base encoding), rotated pages and
-  non-horizontal text throw `UnsupportedContentException`, never guessed text; a page's content
+  non-horizontal text throw `UnsupportedContentException`, never guessed text (and so does a
+  fractional or overflowing `/Rotate`, `/Flags`, `/FirstChar` or `/Differences` code; whole reals
+  like `32.0` are read, via `PdfNumber.wholeIntValue`, as PDFBox reads them); a page's content
   with its forms is capped (256 MiB drawn, 1,000,000 glyphs). `RegionTextExtractor`
   uses PDFBox's rule (the glyph's baseline start is in the rectangle), drops fake-bold copies as
   PDFBox does, but gives overlapping regions every glyph and orders lines top to bottom;
