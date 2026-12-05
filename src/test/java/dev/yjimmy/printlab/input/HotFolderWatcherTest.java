@@ -2,6 +2,7 @@ package dev.yjimmy.printlab.input;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertThrows;
 import static org.junit.Assert.assertTrue;
 
 import java.io.IOException;
@@ -14,6 +15,7 @@ import java.time.Duration;
 import java.util.List;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 import org.junit.Before;
 import org.junit.Rule;
@@ -244,6 +246,70 @@ public class HotFolderWatcherTest {
         watcher.scan();
         assertEquals("reported again after it was removed and dropped again", 2,
                 watcher.unmatchedReports());
+    }
+
+    @Test
+    public void inputWaitsForItsTicketToStopGrowing() throws Exception {
+        Files.createDirectories(hotFolder);
+        Files.writeString(hotFolder.resolve("run.pdf"), "pdf");
+        Files.writeString(hotFolder.resolve("run.pdf.jobprops"), "customer=ACME");
+        HotFolderWatcher watcher = watcher(this::claim);
+        AtomicBoolean ticketGrowing = new AtomicBoolean(true);
+        AtomicInteger ticketSize = new AtomicInteger();
+        watcher.sizeOf(file -> HotFolderWatcher.isJobTicket(file) && ticketGrowing.get()
+                ? ticketSize.incrementAndGet() : 1, 3);
+
+        watcher.scan();
+        assertThat(picked).as("held back while its ticket is still being written").isEmpty();
+        assertThat(watcher.failing()).containsExactly(hotFolder.resolve("run.pdf"));
+
+        ticketGrowing.set(false);
+        watcher.scan();
+        assertThat(picked).as("handed off once the ticket's size settles")
+                .containsExactly("run.pdf");
+    }
+
+    @Test
+    public void aFileIsHandedOffOnlyOnceItsSizeStopsChanging() throws Exception {
+        Files.createDirectories(hotFolder);
+        Files.writeString(hotFolder.resolve("copying.pdf"), "x");
+        List<String> seen = new CopyOnWriteArrayList<>();
+        HotFolderWatcher watcher = watcher(file -> {
+            seen.add("claimed");
+            claim(file);
+        });
+        List<Long> sizes = List.of(10L, 20L, 30L, 30L);
+        AtomicInteger reads = new AtomicInteger();
+        watcher.sizeOf(file -> {
+            long size = sizes.get(reads.getAndIncrement());
+            seen.add("size " + size);
+            return size;
+        }, 10);
+
+        watcher.scan();
+
+        assertThat(seen).containsExactly("size 10", "size 20", "size 30", "size 30", "claimed");
+    }
+
+    @Test
+    public void theWaitBetweenSizeChecksIsARealSleep() throws Exception {
+        Files.createDirectories(hotFolder);
+        Files.writeString(hotFolder.resolve("run.pdf"), "pdf");
+        HotFolderWatcher watcher = watcher(this::claim);
+        // Interrupted as the size is read: Thread.sleep then throws at once, so no time passes.
+        // Size checks that didn't sleep would read the same size twice and hand the file off.
+        watcher.sizeOf(file -> {
+            Thread.currentThread().interrupt();
+            return 1;
+        }, 10);
+
+        try {
+            assertThrows(InterruptedException.class, watcher::scan);
+        } finally {
+            Thread.interrupted();
+        }
+        assertThat(picked).as("not handed off without waiting").isEmpty();
+        assertTrue("still in the hot folder", Files.exists(hotFolder.resolve("run.pdf")));
     }
 
     private static <T> WatchEvent<T> event(WatchEvent.Kind<T> kind, T context) {

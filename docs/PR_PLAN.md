@@ -423,6 +423,8 @@ connectors with rules.
 - Unit — `HotFolderWatcherTest` (the basics landed in GitHub #17)
   - `jobTicketsAreNeverHandedOffEvenWhenTheGlobMatches`
   - `unmatchedFileIsLoggedOnceWhileItStays`
+  - `inputWaitsForItsTicketToStopGrowing`, `aFileIsHandedOffOnlyOnceItsSizeStopsChanging`,
+    `theWaitBetweenSizeChecksIsARealSleep`
 - Unit — `AppDevicesTest` (`run` with no arguments, `--devices`, `run <workflow>`)
 - Integration — `InputDevicesTest` (waits on a job-done callback, no fixed sleeps)
   - `pdfAndAfpDroppedInTheirFoldersRunTheirWorkflows`

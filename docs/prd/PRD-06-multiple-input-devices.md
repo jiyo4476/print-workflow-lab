@@ -88,7 +88,9 @@ case-insensitively on Windows); nested folders are allowed because watching isn'
   `duplicateDeviceNamesFail`, `twoDevicesOnTheSameFolderFail`, `nestedFoldersAreDifferentFolders`,
   `invalidGlobFails`, `missingFieldFailsNamingIt`, `emptyDeviceListFails`, `unknownKeyFails`
 - Unit — `HotFolderWatcherTest` (the basics landed in GitHub #17): new
-  `jobTicketsAreNeverHandedOffEvenWhenTheGlobMatches`, `unmatchedFileIsLoggedOnceWhileItStays`
+  `jobTicketsAreNeverHandedOffEvenWhenTheGlobMatches`, `unmatchedFileIsLoggedOnceWhileItStays`;
+  later `inputWaitsForItsTicketToStopGrowing`, `aFileIsHandedOffOnlyOnceItsSizeStopsChanging`,
+  `theWaitBetweenSizeChecksIsARealSleep`
 - Unit — `JobIntakeTest.claimForADeviceRecordsTheDevice`,
   `SetJobPropsFromTextFileStepTest.ticketCannotChangeWhatTheAppSetsAtIntake`, `AppDevicesTest.*`
 - Integration — `InputDevicesTest`: `pdfAndAfpDroppedInTheirFoldersRunTheirWorkflows`,
