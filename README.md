@@ -783,7 +783,7 @@ The dashboard's hash routes (PRD-16 and PRD-17):
 | `#jobs/{id}` | One job: the six phases, properties, the step timeline with durations, and its documents. The **queue** tabs filter the documents already loaded, without another request. At most 500 documents load; the page says when there are more. A failed job has **Retry**, and ticked documents have **Reprint**. An unfinished job refreshes every 3 seconds |
 | `#search?property=&value=&offset=` | Documents matching an account number, name or zip, 50 a page with Previous and Next. The page is in the URL, so back, forward and bookmarks return to it. Results can be ticked and reprinted |
 | `#exceptions?offset=` | Documents in the `exceptions` queue of every job, 50 a page, which can be ticked and reprinted |
-| `#documents/{id}/structure` | An AFP file's page groups and fields, or a PDF's pages and operators, with nodes that collapse and expand, and **Expand all** / **Collapse all**. Trees over 2,000 nodes start collapsed; Expand all is off over 5,000. `?job={id}` adds the job to the breadcrumb |
+| `#documents/{id}/structure` | An AFP file's page groups and fields, or a PDF's pages and operators, with nodes that collapse and expand, and **Expand all** / **Collapse all**. Trees over 2,000 nodes start collapsed; Expand all is off over 5,000; each level shows 500 nodes at a time, with **Show N more** for the rest. `?job={id}` adds the job to the breadcrumb |
 
 **Retry** and **Reprint** ask for confirmation, send one request at a time and show the API's
 message if it is refused. A reprint takes one job's documents, so ticking one disables other jobs'

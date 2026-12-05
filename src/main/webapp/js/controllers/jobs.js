@@ -155,26 +155,30 @@
     refresh() {
       this.stopTimer();
       this.fetchAll((fresh) => {
-        const { job, documents, steps } = this.current;
-        if (!_.isEqual(job.toJSON(), fresh.job.toJSON())) {
-          // Cleared first, so a field the API no longer sends (an error message) goes too.
-          job.clear({ silent: true });
-          job.set(fresh.job.toJSON());
-          steps.reset(fresh.steps.toJSON());
+        // finally: a view that throws while redrawing must not stop the page refreshing.
+        try {
+          const { job, documents, steps } = this.current;
+          if (!_.isEqual(job.toJSON(), fresh.job.toJSON())) {
+            // Cleared first, so a field the API no longer sends (an error message) goes too.
+            job.clear({ silent: true });
+            job.set(fresh.job.toJSON());
+            steps.reset(fresh.steps.toJSON());
+          }
+          if (this.current.documentsTotal !== fresh.documentsTotal
+              || !_.isEqual(documents.toJSON(), fresh.documents.toJSON())) {
+            this.current.documentsTotal = fresh.documentsTotal;
+            this.trigger('documents:changing');
+            documents.reset(fresh.documents.toJSON());
+            this.trigger('documents:changed', fresh.documentsTotal, documents);
+          }
+          if (this.retryFrom !== null && history(job) !== this.retryFrom && !resuming(job)) {
+            this.retryFrom = null;
+            this.trigger('retry:started');
+          }
+          this.trigger('refreshed');
+        } finally {
+          this.watch();
         }
-        if (this.current.documentsTotal !== fresh.documentsTotal
-            || !_.isEqual(documents.toJSON(), fresh.documents.toJSON())) {
-          this.current.documentsTotal = fresh.documentsTotal;
-          this.trigger('documents:changing');
-          documents.reset(fresh.documents.toJSON());
-          this.trigger('documents:changed', fresh.documentsTotal, documents);
-        }
-        if (this.retryFrom !== null && history(job) !== this.retryFrom && !resuming(job)) {
-          this.retryFrom = null;
-          this.trigger('retry:started');
-        }
-        this.trigger('refreshed');
-        this.watch();
       }, (xhr) => {
         // The page stays as it was; the next refresh tries again.
         this.trigger('stale', xhr);
