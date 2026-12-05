@@ -25,9 +25,11 @@ to present and easy to check.
 ## Goals
 
 - A multi-stage `Dockerfile`: Maven build stage (`eclipse-temurin:21-jdk`) → runtime
-  `tomcat:10.1-jdk21-temurin` with the WAR as `webapps/ROOT.war`.
+  `tomcat:10.1-jdk21-temurin` with the WAR unpacked as `webapps/ROOT/`.
 - `docker-compose.yml` with Tomcat and PostgreSQL, mounted `hotfolder/` and `output/`, and the
   PRD-14 configuration.
+- The input devices file and the workflows supplied to the container, so it processes files as
+  soon as it starts.
 - `docs/DEMO.md`, plus README polish: architecture diagram, demo GIF, updated concept map and
   roadmap.
 - An MIT license before making the repository public.
@@ -44,8 +46,9 @@ to present and easy to check.
 - **FR-1** `docker compose up` from a clean clone starts Tomcat and PostgreSQL; the app is
   healthy at `/api/health`.
 - **FR-2** No Node stage: the dashboard libraries are already inside the WAR as WebJars.
-- **FR-3** `hotfolder/` and `output/` are bind-mounted so files can be dropped in and inspected
-  from the host.
+- **FR-3** `hotfolder/`, `work/`, `output/` and `error/` are bind-mounted under `PRINTLAB_HOME`, so
+  files can be dropped in and inspected from the host. Retry and reprint read `work/`, `error/`
+  and `output/`, so these must outlive the container, as the database's records of them do.
 - **FR-4** `docs/DEMO.md` is step-by-step:
   1. Generate a run with bad addresses.
   2. Drop it in the hot folder.
@@ -62,6 +65,14 @@ to present and easy to check.
 - **FR-7** Compose publishes the app on `${PRINTLAB_PORT:-8080}`
   ([Q-09](../OPEN_QUESTIONS.md#q-09--host-port)). `PRINTLAB_PORT` is listed in `.env.example` and
   `docs/DEMO.md`, and the smoke test reads the same variable.
+- **FR-8** Compose sets `PRINTLAB_HOME` to `/data` and bind-mounts the repository's `config/` and
+  `workflows/` there, read-only. A clean clone therefore watches all three input devices in
+  `config/input-devices.yaml` and offers reprint (`workflows/reprint.yaml`).
+- **FR-9** A change to the devices file or a workflow takes effect when the app container is
+  restarted; the image isn't rebuilt. `docs/DEMO.md` says so.
+- **FR-10** The app container includes Java 21 and a `printlab` command that runs the app's
+  command-line tools (`generate`, `generate-afp`, `dump-afp` and the rest), so the demo and the
+  smoke test need only Docker on the host: no JDK or Maven.
 
 **Non-functional**
 - **NFR-1** The image builds reproducibly in CI. Pin base image tags (and digests if practical).
@@ -72,8 +83,33 @@ to present and easy to check.
 
 ## Design notes
 
-- Set the JVM heap in the image (for example `-XX:MaxRAMPercentage=75` in `JAVA_TOOL_OPTIONS`) and
-  size the container's memory limit to match. The default heap is a quarter of the limit, and the
+- **Java in the image:** the `tomcat:10.1-jdk21-temurin` runtime already carries a JDK 21, so
+  nothing more is installed. `printlab` is a small script that runs `dev.yjimmy.printlab.App`
+  with the unpacked WAR's `WEB-INF/classes` and `WEB-INF/lib/*` as its class path, for example
+  `docker compose exec <app service> printlab generate 50 /data/hotfolder/pdf/run.pdf 5`.
+- **Config and workflows are mounted, not built into the image.** Without
+  `config/input-devices.yaml` under `PRINTLAB_HOME` the app starts healthy but watches no hot
+  folders, so a health check alone doesn't show they arrived. Mounting them keeps one copy, in
+  the repository, and lets them be edited without a rebuild. PRD-20 supplies them its own way
+  (a `ConfigMap`).
+- What the app needs under `PRINTLAB_HOME`:
+
+  | Path | Source | Needed for |
+  |---|---|---|
+  | `config/input-devices.yaml` | repository, read-only | watching the hot folders |
+  | `workflows/statements.yaml` | repository, read-only | the `pdf-statements` device |
+  | `workflows/statements-afp.yaml` | repository, read-only | the `afp-statements` device |
+  | `workflows/statements-afp-legacy.yaml` | repository, read-only | the `afp-legacy` device |
+  | `workflows/reprint.yaml` | repository, read-only | the reprint action |
+  | `hotfolder/pdf`, `hotfolder/afp`, `hotfolder/afp-legacy` | host folder | input |
+  | `work/`, `output/`, `error/` | host folder | job files, retry and reprint |
+
+  `statements-dpart.yaml` and `statements-preflight.yaml` come along with the folder, but no
+  device uses them.
+- To show both AFP reprint marks, the demo adds `mark: overlay` to `workflows/reprint.yaml`,
+  restarts the app container, and then puts the file back.
+- Set the JVM heap in the image (`-XX:MaxRAMPercentage=75` in `CATALINA_OPTS`, so it applies to
+  Tomcat and not to `printlab`) and size the container's memory limit to match. The default heap is a quarter of the limit, and the
   PDF splitters are best given about 64 MB + 1.8 KB per object of the input file (README, "Memory
   and large files"); with less they warn, and if the heap runs out the job fails with the heap to
   ask for.
@@ -82,8 +118,9 @@ to present and easy to check.
 - The smoke test script:
   1. `docker compose up -d`
   2. Poll `/api/health` with a timeout.
-  3. Copy a generated file into the mounted hot folder.
-  4. Poll `/api/jobs` until the job is `COMPLETE`.
+  3. Use `printlab` in the app container to generate a PDF into `hotfolder/pdf/` and an AFP file
+     into `hotfolder/afp/`.
+  4. Poll `/api/jobs` until both jobs are `COMPLETE`.
   5. `docker compose down -v`
 
 ## Acceptance criteria
@@ -93,12 +130,14 @@ to present and easy to check.
 | AC-1 | The image builds in CI | CI image-build job |
 | AC-2 | Compose starts healthy and processes a dropped file to `COMPLETE` | CI smoke test |
 | AC-3 | A clean clone plus `docs/DEMO.md` works exactly as written | Manual walkthrough, noted in the PR |
+| AC-4 | The mounted devices file and workflows are in use, with no setup beyond `docker compose up` | CI smoke test (PDF and AFP jobs); reprint in the manual walkthrough |
+| AC-5 | Test input can be generated with only Docker installed | CI smoke test (it uses `printlab`) |
 
 ## Test plan
 
 - CI job: build the Docker image.
-- CI smoke test: `up -d` → wait for `/api/health` → drop a generated file → poll `/api/jobs` until
-  `COMPLETE` → `down`.
+- CI smoke test: `up -d` → wait for `/api/health` → drop a generated PDF and AFP file → poll
+  `/api/jobs` until both are `COMPLETE` → `down`.
 - Manual: from a clean clone, follow `docs/DEMO.md` exactly.
 
 ## Risks and open questions

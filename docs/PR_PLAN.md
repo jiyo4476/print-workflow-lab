@@ -997,8 +997,12 @@ DOM and Ajax. Served by Tomcat from the WAR (`src/main/webapp/`); no build step.
 - Multi-stage `Dockerfile`: a Maven stage (`eclipse-temurin:21-jdk`) builds the WAR; the runtime
   stage is `tomcat:10.1-jdk21-temurin` with the WAR copied in as `webapps/ROOT.war`. No Node
   stage is needed, because the dashboard libraries are inside the WAR as WebJars.
-- `docker compose up` starts Tomcat and PostgreSQL with mounted `hotfolder/` and `output/`
-  (`PRINTLAB_HOME` and the JDBC settings from PR 14 come from the compose file).
+- `docker compose up` starts Tomcat and PostgreSQL with mounted `hotfolder/`, `work/`, `output/`
+  and `error/` (`PRINTLAB_HOME` and the JDBC settings from PR 14 come from the compose file).
+- Compose also mounts `config/` and `workflows/` under `PRINTLAB_HOME`, read-only; without the
+  devices file the app watches no hot folders.
+- The image keeps the JDK 21 of its Tomcat base and adds a `printlab` command for the app's
+  command-line tools, so the demo needs only Docker.
 - `docs/DEMO.md`: the 5-minute walkthrough, step by step, showing both AFP reprint marks (PR 21).
 - README: architecture diagram, a 30-second GIF of the demo, updated concept map and roadmap.
 - Add a license (MIT) before making the repository public.
@@ -1007,8 +1011,8 @@ DOM and Ajax. Served by Tomcat from the WAR (`src/main/webapp/`); no build step.
 **Tests**
 - CI job: build the Docker image.
 - CI smoke test: `docker compose up -d`, wait for `/api/health` (there since the scaffold), drop a
-  generated file in the hot folder, poll `/api/jobs` until the job is `COMPLETE`, then
-  `docker compose down`.
+  generated PDF and AFP file in their hot folders, poll `/api/jobs` until both jobs are
+  `COMPLETE`, then `docker compose down`.
 - Manual: from a clean clone, follow `docs/DEMO.md` exactly.
 
 ---
