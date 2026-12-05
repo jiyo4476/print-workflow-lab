@@ -18,6 +18,10 @@ The first build downloads Maven's dependencies and takes a few minutes. Wait unt
 example `PRINTLAB_PORT=8095` (see `.env.example`), and run `docker compose up -d` again. Use
 that port in every URL below.
 
+**Showing it from another computer?** The app has no login, so Compose publishes it on
+`127.0.0.1` only. `PRINTLAB_BIND=0.0.0.0` in `.env` opens it to the network; do that only on a
+network you trust.
+
 What Compose sets up:
 
 - The app reads the repository's `config/input-devices.yaml` and `workflows/` (read-only). It
