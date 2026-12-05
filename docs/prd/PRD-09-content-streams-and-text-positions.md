@@ -124,7 +124,9 @@ metadata (PRD-10) are more reliable than reading text off the page.
   (`Tc`, `Tw`, `Tz`, `TL`, `Tf`, and `Ts`, which costs nothing), and the text and text line
   matrices. `q`/`Q` saves the text state parameters (they're part of the graphics state, 8.4)
   but not the text matrices; `BT` resets those. A `Q` with nothing saved is ignored, as viewers
-  do. A state operator with the wrong operands fails with its offset. `Tf` looks its font up in
+  do. A state operator with the wrong operands fails with its offset. `q` (and drawing a form,
+  which saves the state too) nests at most 1,000 deep, else `UnsupportedContentException`: each
+  save copies the state, so a page of nothing but `q`, tiny when deflated, filled the heap. `Tf` looks its font up in
   the resources current when it runs, and the state keeps that font object, not just its name:
   a form XObject inherits the font (8.10.1), so text a form shows without its own `Tf` uses its
   caller's font even when the form's resources give the same name to another font, as PDFBox
@@ -198,7 +200,8 @@ metadata (PRD-10) are more reliable than reading text off the page.
   `unmatchedAndUnknownOperatorsAreNoted`
 - Unit — `GraphicsStateTest`: `qAndQRestoreState`, `cmConcatenatesInCorrectOrder`,
   `tdMovesLineMatrix`, `tStarUsesLeading`, `textRenderingMatrixScalesAndRises`,
-  `wrongOperandsFailWithTheirOffset`, `fontSetAfterTfIsSavedAndRestored`
+  `wrongOperandsFailWithTheirOffset`, `fontSetAfterTfIsSavedAndRestored`,
+  `qNestedPastTheLimitFails`; `DumpTextTest.qNestedTooDeepStopsTheDumpWithANote`
 - Unit — `TextPositionTest`: `accountNumberFoundAtGeneratorPosition`,
   `tjKerningShiftsFollowingGlyphs`, `glyphsAdvanceByTheirAfmWidths`,
   `charAndWordSpacingAndHorizontalScaling`, `ctmAndCropBoxMoveTheOrigin`,

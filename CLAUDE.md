@@ -200,7 +200,8 @@ report's line total rounded *down* to two decimals, in its own commit.
   and a token that lexes within them, so the scan stays linear). Operands are capped (1,000 per
   operator, 100,000 items per array); operators print with `#xx` escapes (`PdfLexer.printable`). PDFBox's `PDFStreamParser` is the oracle for operators but not inline
   images (3.0.3 loses what follows them).
-  `GraphicsState` tracks the CTM (`q`/`Q` stack, `cm`), the text state and the text matrices;
+  `GraphicsState` tracks the CTM (`q`/`Q` stack, at most 1,000 deep counting forms drawn, so a
+  page of `q` can't fill the heap), the text state and the text matrices;
   `Matrix` uses the spec's row vectors (`a.multiply(b)` applies `a` first). `TextPositionExtractor`
   turns a page into `Glyph`s (top-left coordinates from the crop box clipped to the media box,
   as regions use and PDFBox does), following

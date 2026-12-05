@@ -57,6 +57,18 @@ public class GraphicsStateTest {
         assertThat(state.font()).as("Q brings back the saved font").isSameAs(helvetica);
     }
 
+    /** Each q costs memory, so a page of nothing but q could fill the heap: nesting is capped. */
+    @Test
+    public void qNestedPastTheLimitFails() {
+        assertEquals("at the limit", GraphicsState.MAX_DEPTH, run("q ".repeat(GraphicsState.MAX_DEPTH)).depth());
+
+        UnsupportedContentException e = assertThrows(UnsupportedContentException.class,
+                () -> run("q ".repeat(GraphicsState.MAX_DEPTH + 1)));
+        assertThat(e.getMessage()).contains("'q' is nested more than " + GraphicsState.MAX_DEPTH + " deep")
+                .contains("offset " + 2 * GraphicsState.MAX_DEPTH);
+        assertEquals("q and Q pairs never nest", 0, run("q Q ".repeat(GraphicsState.MAX_DEPTH * 2)).depth());
+    }
+
     /** The text matrices aren't part of the graphics state: q/Q leaves them alone. */
     @Test
     public void textMatricesSurviveQ() {

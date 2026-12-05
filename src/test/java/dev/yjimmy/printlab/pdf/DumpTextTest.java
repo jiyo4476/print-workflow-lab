@@ -78,6 +78,14 @@ public class DumpTextTest {
     }
 
     @Test
+    public void qNestedTooDeepStopsTheDumpWithANote() {
+        String content = "q\n".repeat(GraphicsState.MAX_DEPTH + 1) + "BT /F1 10 Tf (A) Tj ET";
+
+        assertThat(dump(page(content, TextPositionTest.HELVETICA), 1, false))
+                .contains("% stopped: ").contains("'q' is nested more than " + GraphicsState.MAX_DEPTH + " deep");
+    }
+
+    @Test
     public void pageOutsideTheDocumentIsReported() throws IOException {
         PdfDocumentReader pdf = new PdfDocumentReader(resource(FIXTURE));
 
