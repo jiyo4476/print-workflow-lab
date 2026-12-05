@@ -12,9 +12,12 @@ containers on a `docker:dind` sidecar that Jenkins reaches over TLS at `tcp://do
    `eclipse-temurin:21.0.13_9-jdk-noble`.
 3. **Start PostgreSQL:** starts a throwaway `postgres:17-alpine` on its own network on the dind
    daemon, with a random password per build, and waits until it accepts connections.
-4. **PostgreSQL repository tests:** runs the persistence tests (PRD-13) against that database
+4. **PostgreSQL repository tests:** runs every test in the `store` and `web` packages (the
+   persistence tests of PRD-13 and the API tests that save through them) against that database
    in the JDK image, joined to the network. Each test gets its own schema, dropped when the tests
-   finish. The container and network are removed after every build.
+   finish. `-Dprintlab.test.requirePostgres=true` makes a missing database URL fail the stage
+   instead of letting the tests run on H2. The container and network are removed after every
+   build.
 5. **Dashboard tests:** `npm ci --ignore-scripts && npm test` in `node:26.13.1-alpine`.
 6. **Build image:** builds the repository's `Dockerfile` (PRD-18) on the dind daemon, tagged for
    this build only. It is removed when the build ends, unless it was deployed.

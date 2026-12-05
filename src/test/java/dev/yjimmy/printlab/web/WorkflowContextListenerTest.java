@@ -71,7 +71,8 @@ public class WorkflowContextListenerTest {
         WorkflowContextListener listener = new WorkflowContextListener(Map.of(
                 "PRINTLAB_HOME", home.toString(),
                 "PRINTLAB_DB_URL", db.url(),
-                "PRINTLAB_DB_USER", "sa")::get, job -> jobDone.countDown());
+                "PRINTLAB_DB_USER", TestDatabases.user(),
+                "PRINTLAB_DB_PASSWORD", TestDatabases.password())::get, job -> jobDone.countDown());
         server = new TomcatTestServer(folder.getRoot().toPath())
                 .listener(listener)
                 .servlet("jobs", new JobsServlet(), "/api/jobs/*")
@@ -97,7 +98,8 @@ public class WorkflowContextListenerTest {
         WorkflowContextListener listener = new WorkflowContextListener(Map.of(
                 "PRINTLAB_HOME", home.toString(),
                 "PRINTLAB_DB_URL", db.url(),
-                "PRINTLAB_DB_USER", "sa")::get, done::add);
+                "PRINTLAB_DB_USER", TestDatabases.user(),
+                "PRINTLAB_DB_PASSWORD", TestDatabases.password())::get, done::add);
         server = new TomcatTestServer(folder.getRoot().toPath())
                 .listener(listener)
                 .servlet("jobs", new JobsServlet(), "/api/jobs/*")
@@ -159,7 +161,8 @@ public class WorkflowContextListenerTest {
         WorkflowContextListener listener = new WorkflowContextListener(Map.of(
                 "PRINTLAB_HOME", home.toString(),
                 "PRINTLAB_DB_URL", db.url(),
-                "PRINTLAB_DB_USER", "sa")::get, done::add);
+                "PRINTLAB_DB_USER", TestDatabases.user(),
+                "PRINTLAB_DB_PASSWORD", TestDatabases.password())::get, done::add);
         server = new TomcatTestServer(folder.getRoot().toPath())
                 .listener(listener)
                 .servlet("jobs", new JobsServlet(), "/api/jobs/*")
@@ -186,7 +189,8 @@ public class WorkflowContextListenerTest {
         WorkflowContextListener listener = new WorkflowContextListener(Map.of(
                 "PRINTLAB_HOME", home.toString(),
                 "PRINTLAB_DB_URL", db.url(),
-                "PRINTLAB_DB_USER", "sa")::get, job -> { });
+                "PRINTLAB_DB_USER", TestDatabases.user(),
+                "PRINTLAB_DB_PASSWORD", TestDatabases.password())::get, job -> { });
         server = new TomcatTestServer(folder.getRoot().toPath())
                 .listener(listener)
                 .servlet("documents", new DocumentsServlet(), "/api/documents/*")
