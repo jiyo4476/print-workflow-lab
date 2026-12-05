@@ -61,6 +61,8 @@ addresses in the exceptions queue. Its output is in `output/<jobId>/` in the rep
 
 - **Port 8080 taken?** Put `PRINTLAB_PORT=8095` (or any free port) in a `.env` file, as in
   `.env.example`.
+- **Only this computer can open it.** The app has no login, so it is published on `127.0.0.1`.
+  `PRINTLAB_BIND=0.0.0.0` in `.env` opens it to the network.
 - **What runs:** Tomcat 10.1 with the WAR, and PostgreSQL 17. The app watches the three input
   devices in `config/input-devices.yaml`. It reads `config/` and `workflows/` from the
   repository, so to change them, edit them and run `docker compose restart app`.

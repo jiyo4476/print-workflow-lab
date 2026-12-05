@@ -11,7 +11,8 @@
 # dropped in and inspected from the host, and retry and reprint still find a job's files after
 # the container is recreated.
 #
-# This is a demo, not a production setup: the database password is a fixed default.
+# This is a demo, not a production setup: the database password is a fixed default and the app
+# has no login, so it is published on 127.0.0.1 only (PRINTLAB_BIND changes that).
 
 name: printlab
 
@@ -37,7 +38,10 @@ services:
       db:
         condition: service_healthy
     ports:
-      - "${PRINTLAB_PORT:-8080}:8080"
+      # Only this computer can reach it by default: the app has no login, so anyone who could
+      # reach the port could download documents and start reprints. PRINTLAB_BIND=0.0.0.0 opens
+      # it to the network on purpose.
+      - "${PRINTLAB_BIND:-127.0.0.1}:${PRINTLAB_PORT:-8080}:8080"
     environment:
       PRINTLAB_HOME: /data
       PRINTLAB_DB_URL: jdbc:postgresql://db:5432/printlab
