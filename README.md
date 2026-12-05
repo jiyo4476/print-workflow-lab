@@ -9,27 +9,7 @@ split on their page groups and indexed from TLEs, and reprint and retry of docum
 It's a learning project, not a product. The concepts follow the way enterprise print workflow
 systems model jobs, documents and steps.
 
-## The demo scenario
-
-A billing system writes one big PDF containing hundreds of customer statements. Drop it in
-`hotfolder/pdf/` (the `pdf-statements` input device) and the workflow:
-
-1. picks it up once the file has finished copying, with its job ticket (`run.pdf.jobprops`)
-   if one came first, and in the **receive** phase sets job properties from the ticket,
-2. in the **prepare** phase, **splits** it into one PDF per statement, detecting boundaries from
-   the account number in each page header (and a "Page 1 of N" line, so two statements in a row
-   for one account stay separate),
-3. **indexes** each statement: account number, name, address, zip and page count become
-   document properties,
-4. **routes** each statement to a queue: a bad address (blank name, zip not five digits) goes to
-   `exceptions`, more than 6 pages to `large-envelope`, everything else to `standard`,
-5. **presorts** statements by zip code (postal presort), unless the ticket says `presort=false`,
-6. in the **print** phase, writes each queue's documents in order to
-   `output/<jobId>/<queue>/`, plus one `documents.csv` index for the whole job.
-
-`job.json` shows which phase the job is in as it goes. The same run works from AFP with
-`workflows/statements-afp.yaml`, and from a PDF that carries a DPart tree with
-`workflows/statements-dpart.yaml`.
+![The dashboard: a job's phases and steps, its documents by queue, and a reprint](docs/screenshots/pr17-demo.gif)
 
 ## Concept map
 
@@ -60,7 +40,98 @@ A billing system writes one big PDF containing hundreds of customer statements. 
 | WAR on Tomcat, `/api/*` servlets | The workflow server and its web services |
 | Marionette dashboard (`src/main/webapp/`) | The operator web interface |
 
-## Run it
+## Try it with Docker
+
+All you need is Docker with Compose v2. From a clone of the repository:
+
+```
+docker compose up -d --build
+```
+
+The first build takes a few minutes. When `docker compose ps` shows `app` as `healthy`, open
+[http://localhost:8080/](http://localhost:8080/), make a print run, and drop it in a hot folder:
+
+```
+docker compose exec app printlab generate 50 /tmp/run.pdf 5
+docker compose exec app mv /tmp/run.pdf /data/hotfolder/pdf/
+```
+
+The job appears on the dashboard within a few seconds: 50 statements, 5 of them with bad
+addresses in the exceptions queue. Its output is in `output/<jobId>/` in the repository.
+
+- **Port 8080 taken?** Put `PRINTLAB_PORT=8095` (or any free port) in a `.env` file, as in
+  `.env.example`.
+- **What runs:** Tomcat 10.1 with the WAR, and PostgreSQL 17. The app watches the three input
+  devices in `config/input-devices.yaml`. It reads `config/` and `workflows/` from the
+  repository, so to change them, edit them and run `docker compose restart app`.
+  `hotfolder/`, `work/`, `output/` and `error/` are folders in the repository root.
+- **`printlab`** runs the command-line tools inside the container (`generate`,
+  `generate-afp`, `dump-afp`, `dump-pdf`, `dump-content`, `dump-text`), so you don't need Java
+  on the host.
+- **The five-minute demo**, step by step: [`docs/DEMO.md`](docs/DEMO.md).
+- **Stop** with `docker compose down`. `docker compose down -v` also deletes the database.
+
+## The demo scenario
+
+A billing system writes one big PDF containing hundreds of customer statements. Drop it in
+`hotfolder/pdf/` (the `pdf-statements` input device) and the workflow:
+
+1. picks it up once the file has finished copying, with its job ticket (`run.pdf.jobprops`)
+   if one came first, and in the **receive** phase sets job properties from the ticket,
+2. in the **prepare** phase, **splits** it into one PDF per statement, detecting boundaries from
+   the account number in each page header (and a "Page 1 of N" line, so two statements in a row
+   for one account stay separate),
+3. **indexes** each statement: account number, name, address, zip and page count become
+   document properties,
+4. **routes** each statement to a queue: a bad address (blank name, zip not five digits) goes to
+   `exceptions`, more than 6 pages to `large-envelope`, everything else to `standard`,
+5. **presorts** statements by zip code (postal presort), unless the ticket says `presort=false`,
+6. in the **print** phase, writes each queue's documents in order to
+   `output/<jobId>/<queue>/`, plus one `documents.csv` index for the whole job.
+
+`job.json` shows which phase the job is in as it goes. The same run works from AFP with
+`workflows/statements-afp.yaml`, and from a PDF that carries a DPart tree with
+`workflows/statements-dpart.yaml`.
+
+## Architecture
+
+```mermaid
+flowchart LR
+    subgraph host["Host folders (PRINTLAB_HOME)"]
+        hot["hotfolder/pdf, afp, afp-legacy<br/>input + .jobprops ticket"]
+        out["output/&lt;jobId&gt;/&lt;queue&gt;/<br/>+ documents.csv"]
+        err["error/&lt;jobId&gt;/<br/>input + error.txt"]
+    end
+
+    subgraph tomcat["Tomcat 10.1: the WAR"]
+        watch["InputDevices<br/>one HotFolderWatcher per device"]
+        intake["JobIntake<br/>claims into work/&lt;jobId&gt;/"]
+        queue["Job queue<br/>one job at a time"]
+        engine["WorkflowEngine<br/>receive → prepare → assemble →<br/>print → insert → complete"]
+        api["/api servlets<br/>jobs, documents, structure"]
+        actions["RetryService<br/>ReprintService"]
+        ui["Marionette dashboard"]
+    end
+
+    db[("PostgreSQL<br/>jobs, steps, documents")]
+
+    hot --> watch --> intake --> queue --> engine
+    engine -->|"split, index, route,<br/>presort, write"| out
+    engine -->|"a step fails"| err
+    engine -->|"after each step"| db
+    ui <--> api
+    api --> db
+    api --> actions
+    actions -->|"retry from the failed step,<br/>or a reprint child job"| queue
+```
+
+Steps change only the job's documents and properties. A workflow is a YAML list of steps in
+the six phases. The engine builds every step when it starts, so a bad workflow stops startup
+instead of failing a job. The splitters read PDF (page regions or PDF/VT document parts) and
+AFP (page groups and TLEs). `afp/` and `pdf/` are the project's own readers, written from the
+specifications.
+
+## Run it without Docker
 
 Requires Java 21. The Maven wrapper downloads Maven on first use.
 
@@ -778,23 +849,31 @@ src/main/java/dev/yjimmy/printlab/
                            dump-content | dump-text
   workflow/                Job, Document, Step, WorkflowDefinition, WorkflowEngine, StepRegistry
   workflow/rules/          Condition, Rule, RuleParser: routing rules and `when:`
-  steps/                   SetJobPropsFromTextFile, SplitPdf, SplitAfp, MapProperties,
-                           RouteDocuments, SortDocuments,
-                           RunExternalProgram, AddBarcode, WriteOutput
+  steps/                   SetJobPropsFromTextFile, SplitPdf, SplitPdfByDPart, SplitAfp,
+                           PreflightPdf, MapProperties, RouteDocuments, SortDocuments,
+                           AddBarcode, MarkReprint, RunExternalProgram, WriteOutput
   input/                   input devices: config, one HotFolderWatcher per device, JobIntake
   testdata/                fake statement print runs: shared data and layout, PDF and AFP writers
   afp/                     AFP reader and writer, field names, EBCDIC, TLE decoder and encoder,
                            dump tool
   pdf/                     PDF lexer, parser, xref table, Flate decoding, page tree, content
                            stream parser, dump tools
-  web/                     servlets (HealthServlet)
+  store/                   PostgreSQL job store: repositories, document search, Flyway migrations
+                           (src/main/resources/db/migration)
+  web/                     servlets (/api/health, /api/jobs, /api/documents), retry and reprint,
+                           the listener that starts the input devices with the web app
 src/main/webapp/
   index.html               dashboard page; loads WebJars, then js/
-  js/                      Marionette app: health.js, app.js, main.js
+  js/                      Marionette app: entities, views, controllers, router, main.js
 src/test/js/               dashboard tests (Mocha + jsdom)
-config/input-devices.yaml  the input devices `run` starts
+config/input-devices.yaml  the input devices `run` (and the web app) starts
 workflows/                 sample workflows: statements.yaml (PDF), statements-dpart.yaml (PDF
-                           with a DPart tree), statements-afp.yaml, statements-afp-legacy.yaml
+                           with a DPart tree), statements-preflight.yaml, statements-afp.yaml,
+                           statements-afp-legacy.yaml, reprint.yaml
+Dockerfile                 the image: WAR on Tomcat 10.1, plus the `printlab` command
+docker-compose.yml         the app and PostgreSQL, with config/, workflows/ and the job folders
+docker/                    `printlab` and the Compose smoke test that CI runs
+Jenkinsfile                CI: build, tests, image, Compose smoke test, deploy (docs/CI.md)
 ```
 
 ## Roadmap
@@ -813,7 +892,7 @@ The step-by-step plan is in [`docs/PR_PLAN.md`](docs/PR_PLAN.md), with a require
   - [x] Test-data writer with page groups + TLEs
   - [x] `SplitAfp` step that reads document properties from TLEs, and `MapProperties` for
         other TLE names
-- [ ] **PDF without PDFBox:**
+- [x] **PDF without PDFBox:**
   - [x] Object reader, cross-reference table, page tree and `dump-pdf`
   - [x] Cross-reference streams, object streams, incremental updates
   - [x] Content streams and text positions (`dump-content`, `dump-text`, `extractor: builtin`)
@@ -833,5 +912,12 @@ The step-by-step plan is in [`docs/PR_PLAN.md`](docs/PR_PLAN.md), with a require
 - [x] Marionette dashboard: jobs by phase and step, document search, structure view
 - [x] Dashboard actions: reprint selected documents, retry a failed job, exception queue (PRD-17)
 - [x] AFP reprints marked with a page overlay (PRD-21)
-- [ ] Docker Compose setup
-- [ ] CI/CD: Jenkins running locally in Docker, deploying to a k3s server on ARM
+- [x] Docker Compose setup: one command, a `printlab` command for the tools, and the
+      [five-minute demo](docs/DEMO.md) (PRD-18)
+- [x] CI: Jenkins running locally in Docker, with a Compose smoke test (PRD-19)
+- [ ] CD: deploying to a k3s server on ARM (PRD-20)
+
+## License
+
+[MIT](LICENSE). The Liberation Sans fonts in `src/main/resources/fonts/` are under the SIL Open
+Font License 1.1, which is included with them.
