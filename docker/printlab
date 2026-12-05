@@ -1,0 +1,22 @@
+#!/bin/sh
+# The app's command-line tools inside the container, with the WAR's own classes and libraries:
+#
+#   printlab generate 50 /data/hotfolder/pdf/run.pdf 5
+#   printlab generate-afp 50 /data/hotfolder/afp/run.afp 5 42
+#   printlab dump-afp /data/output/<jobId>/standard/<file>.afp
+#
+# `run` (and no command, which means `run`) is refused: Tomcat already runs the input devices,
+# and a second set of watchers on the same hot folders would compete for every file.
+set -eu
+
+app=/usr/local/tomcat/webapps/ROOT/WEB-INF
+
+case "${1:-run}" in
+    run)
+        echo "printlab: Tomcat already runs the input devices in this container; use generate," >&2
+        echo "generate-afp, dump-afp, dump-pdf, dump-content or dump-text" >&2
+        exit 2
+        ;;
+esac
+
+exec java -cp "$app/classes:$app/lib/*" dev.yjimmy.printlab.App "$@"

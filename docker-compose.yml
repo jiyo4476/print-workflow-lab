@@ -1,0 +1,58 @@
+# The print workflow lab with PostgreSQL, from a clean clone (PRD-18):
+#
+#   docker compose up --build
+#   open http://localhost:8080/   (or the port in PRINTLAB_PORT; see .env.example)
+#   docker compose exec app printlab generate 50 /data/hotfolder/pdf/run.pdf 5
+#
+# The app reads the repository's config/input-devices.yaml and workflows/ (read-only), so all
+# three input devices are watched as soon as it starts. Edit them and `docker compose restart app`;
+# no rebuild is needed. The hot folders and job folders are host folders under PRINTLAB_DATA
+# (default: the repository root, where .gitignore already leaves them out), so files can be
+# dropped in and inspected from the host, and retry and reprint still find a job's files after
+# the container is recreated.
+#
+# This is a demo, not a production setup: the database password is a fixed default.
+
+name: printlab
+
+services:
+  db:
+    image: postgres:17-alpine@sha256:742f40ea20b9ff2ff31db5458d127452988a2164df9e17441e191f3b72252193
+    environment:
+      POSTGRES_DB: printlab
+      POSTGRES_USER: printlab
+      POSTGRES_PASSWORD: ${PRINTLAB_DB_PASSWORD:-printlab}
+    volumes:
+      - db-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U printlab -d printlab"]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+
+  app:
+    build: .
+    image: ${PRINTLAB_IMAGE:-printlab:local}
+    depends_on:
+      db:
+        condition: service_healthy
+    ports:
+      - "${PRINTLAB_PORT:-8080}:8080"
+    environment:
+      PRINTLAB_HOME: /data
+      PRINTLAB_DB_URL: jdbc:postgresql://db:5432/printlab
+      PRINTLAB_DB_USER: printlab
+      PRINTLAB_DB_PASSWORD: ${PRINTLAB_DB_PASSWORD:-printlab}
+    volumes:
+      - ./config:/data/config:ro
+      - ./workflows:/data/workflows:ro
+      - ${PRINTLAB_DATA:-.}/hotfolder:/data/hotfolder
+      - ${PRINTLAB_DATA:-.}/work:/data/work
+      - ${PRINTLAB_DATA:-.}/output:/data/output
+      - ${PRINTLAB_DATA:-.}/error:/data/error
+    # The heap is 75% of this (CATALINA_OPTS in the Dockerfile): about 1.5 GB, enough to split a
+    # few hundred thousand PDF objects.
+    mem_limit: 2g
+
+volumes:
+  db-data:
