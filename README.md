@@ -704,7 +704,8 @@ page:
   above it become wrappers: each document begins with its wrappers' Begin fields and their own
   TLEs, and ends with the matching Ends. The wrappers' TLEs are inherited as properties, and the
   document's own TLE wins when both name the same one. So `requiredProperties` can be met by
-  either. Anything else directly in a wrapper is kept for the documents of that wrapper only. A
+  either. Anything else directly in a wrapper is kept for the documents of that wrapper only,
+  except an IMM, which stays in effect for the documents after it, as it would anywhere. A
   page directly inside a wrapper, or a file not nested as deep as `groupLevel`, fails the job
   and says that `groupLevel` is why.
 

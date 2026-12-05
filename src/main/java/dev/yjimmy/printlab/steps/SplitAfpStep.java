@@ -44,9 +44,10 @@ import java.util.Map;
  * household around its statements, say) and the groups inside them are the documents. Each
  * document is written inside its wrapper's Begin and TLEs, so it is still a standalone AFP file,
  * and the wrapper's TLEs are inherited as document properties, the document's own TLEs winning if a
- * name is in both. Other fields directly inside a wrapper (an IMM, a NOP) go to the documents after
- * them in the same wrapper and not to those in the next one, and a page directly inside a wrapper,
- * outside any document group, fails the job.
+ * name is in both. Other fields directly inside a wrapper (a NOP, say) go to the documents after
+ * them in the same wrapper and not to those in the next one, except that an IMM stays in effect
+ * (see below) past the wrapper's end. A page directly inside a wrapper, outside any document group,
+ * fails the job.
  *
  * <p>{@code framing} says what sits between the fields in the file (see {@link AfpFraming}):
  * nothing ({@code strict}, the default), carriage returns and line feeds with zero bytes only at
@@ -63,7 +64,8 @@ import java.util.Map;
  *
  * <p>An Invoke Medium Map (IMM) stays in effect until the next one, so a document with no IMM of
  * its own just before it gets a copy of the latest IMM after the preamble: one between earlier
- * groups, or between the pages of an earlier group. Without it, the document would print with
+ * groups (inside a wrapper or not, an empty wrapper included), or between the pages of an earlier
+ * group. Without it, the document would print with
  * whatever medium map the preamble selects (another tray, duplex setting or form).
  *
  * <p>Fields after the last group and before the document's End (a trailing NOP, say) have no
@@ -283,6 +285,14 @@ public final class SplitAfpStep implements Step {
             Wrapper wrapper = wrappers.get(wrappers.size() - 1);
             if (field.type() == FieldType.ENG) {
                 wrappers.remove(wrappers.size() - 1);
+                // The other fields stay with this wrapper, but a medium map stays in effect until
+                // the next one, so the latest IMM is carried on as one between groups would be.
+                // (There are no pages in between: a page outside a document group fails.)
+                for (StructuredField f : between) {
+                    if (f.type() == FieldType.IMM) {
+                        mediumMap = f;
+                    }
+                }
                 between.clear();
             } else if (field.type() == FieldType.TLE && open.peek() == wrapper.begin) {
                 wrapper.header.add(field);

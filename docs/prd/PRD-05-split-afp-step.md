@@ -60,7 +60,9 @@ and PDF jobs alike.
   every output.
 - **FR-2a** An Invoke Medium Map (IMM) stays in effect until the next one. A document without its
   own IMM just before it gets a copy of the latest one seen after the preamble (between groups,
-  or between an earlier group's pages), so it prints with the right medium map.
+  or between an earlier group's pages), so it prints with the right medium map. With
+  `groupLevel` 2 or more, that includes an IMM inside a wrapper group after its last document, or
+  in a wrapper with no documents: the wrapper's end doesn't cancel it.
 - **FR-3** Every TLE in a group becomes a document property; `pageCount` = number of BPGs in the
   group.
 - **FR-4** A group missing a `requiredProperties` entry gets `indexError=<missing names>` and
