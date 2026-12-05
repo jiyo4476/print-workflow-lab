@@ -110,7 +110,8 @@ both 2.0) with a UTF-8 `/Title` in its `/Info` dictionary.
 - Unit — `PdfObjectTest` (7a): equality, text forms, constructor checks
 - Unit — `PdfParserTest` (7a review): `deeplyNestedArraysFailWithOffset`,
   `nestingUpToTheLimitParsesAndTheCountResetsAfterEachObject`,
-  `blanksBeforeTheEndOfLineAfterStreamAreSkipped`
+  `blanksBeforeTheEndOfLineAfterStreamAreSkipped`, `siblingDictionariesDoNotCountAsNesting`,
+  `dictionaryEntriesCountTowardsTheItemBudget`
 - 7b: `PdfStringTest.utf8TextStringWithBomDecodes`, `PdfDocumentReaderTest.versionFromHeader`,
   `catalogVersionOverridesAnEarlierHeader`, `pdf20FileReads` (FR-9)
 - Differential — `PdfParserVsPdfBoxTest` (7a): every object parsed at PDFBox's xref offsets
