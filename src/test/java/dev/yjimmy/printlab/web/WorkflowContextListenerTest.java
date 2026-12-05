@@ -219,6 +219,26 @@ public class WorkflowContextListenerTest {
     }
 
     @Test
+    public void withADatabaseAJobLeftUnfinishedIsFailedAtStartup() throws Exception {
+        Path home = folder.newFolder("home").toPath();
+        Database db = TestDatabases.fresh();
+        JdbcJobStore jobs = new JdbcJobStore(db, Clock.systemUTC());
+        Path dir = leftUnfinished(home);
+        jobs.save(Job.restore("j1", dir.resolve("run.pdf"), dir,
+                Map.of("inputFileName", "run.pdf"), List.of(), List.of(), JobState.PROCESSING,
+                Phase.PREPARE, "split", null));
+        WorkflowContextListener listener = new WorkflowContextListener(Map.of(
+                "PRINTLAB_HOME", home.toString(),
+                "PRINTLAB_DB_URL", db.url(),
+                "PRINTLAB_DB_USER", "sa")::get, job -> { });
+
+        server = new TomcatTestServer(folder.getRoot().toPath()).listener(listener).start();
+
+        assertThat(jobs.findJob("j1").orElseThrow().summary().state()).isEqualTo(JobState.ERROR);
+        assertThat(home.resolve("error").resolve("j1").resolve("run.pdf")).exists();
+    }
+
+    @Test
     public void withoutADatabaseAJobLeftUnfinishedIsFailedAtStartup() throws Exception {
         Path home = folder.newFolder("home").toPath();
         Path dir = leftUnfinished(home);
