@@ -103,7 +103,10 @@ A UI/UX review of the first build added these. They are in scope for this PR.
 - **FR-12** Job detail loads at most 500 documents and says when the job has more. Paging a
   job's documents is left to a later item.
 - **FR-13** A structure tree over 2,000 nodes starts collapsed. Expand all and Collapse all are
-  offered; Expand all is off over 5,000 nodes.
+  offered; Expand all is off over 5,000 nodes. Each level of the tree draws at most 500 nodes at
+  a time, then a **Show N more** button adds the next 500, so opening one node with thousands of
+  children (a PDF page's operators) can't freeze the page. Focus stays on the button while there
+  is more, then moves to the first node it added (review 7, M2).
 - **FR-14** API health is checked again every 30 s.
 - **NFR-3** Keyboard focus survives a poll, a row redraw and a node toggle.
 
@@ -115,7 +118,7 @@ A UI/UX review of the first build added these. They are in scope for this PR.
 | AC-2 | Jobs list renders, shows the empty state, navigates, refreshes safely, and stops polling on teardown | `jobs.test.mjs` |
 | AC-3 | Queue switching filters without refetch; failed load offers Retry | `job-detail.test.mjs` |
 | AC-4 | Search aborts stale requests, encodes values, handles empty results, and pages with Previous / Next | `search.test.mjs` |
-| AC-5 | Structure view nests and collapses | `structure.test.mjs` |
+| AC-5 | Structure view nests and collapses, and draws large levels a page at a time | `structure.test.mjs` |
 | AC-6 | Each route shows its view; unknown routes show jobs | `router.test.mjs` |
 | AC-7 | Values render as text in every view; no `<%=` in source | `security.test.mjs` |
 
@@ -133,7 +136,8 @@ Mocha specs in jsdom (`npm test`), `Backbone.ajax` stubbed, no network and no sl
 - `search.test.mjs`: `newSearchAbortsPreviousRequest`, `encodesQueryValues`,
   `emptyResultShowsMessage`, `showsRangeAndTotalFromHeader`, `nextAndPreviousChangeOffset`,
   `pagingButtonsDisabledAtEnds`, `offsetInUrlRestoresPage`
-- `structure.test.mjs`: `rendersNestedAfpGroupsAndPdfObjects`, `collapsingANodeHidesItsChildren`
+- `structure.test.mjs`: `rendersNestedAfpGroupsAndPdfObjects`, `collapsingANodeHidesItsChildren`,
+  `openingANodeWithManyChildrenDrawsOnePageAndOffersMore`
 - `router.test.mjs`: `eachRouteShowsItsView`, `unknownRouteShowsJobs`
 - `security.test.mjs`: `rendersValuesAsTextNotHtml` (every view),
   `noUnescapedTemplateTagsInSource`
