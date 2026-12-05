@@ -160,6 +160,21 @@ public class WriteOutputStepTest {
     }
 
     @Test
+    public void interruptStopsTheStepBeforeTheNextDocumentIsCopied() throws Exception {
+        addDocument("a", Map.of());
+        Thread.currentThread().interrupt();
+        try {
+            assertThrows(InterruptedException.class, this::write);
+        } finally {
+            Thread.interrupted();
+        }
+
+        Path jobOut = outputDir.resolve(job.id());
+        assertThat(jobOut.resolve("00001.pdf")).doesNotExist();
+        assertThat(jobOut.resolve("documents.csv")).doesNotExist();
+    }
+
+    @Test
     public void noDocumentsWritesJustTheHeader() throws Exception {
         write();
 

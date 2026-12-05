@@ -29,8 +29,9 @@ public final class JdbcJobStore implements JobStore {
     private final DocumentRepository documents = new DocumentRepository();
     /**
      * The documents each unfinished job last saved. A job's documents rarely change between
-     * steps, so an unchanged list is not written again. Entries are dropped once the job is
-     * complete or failed, so the map only holds the jobs in progress.
+     * steps, so an unchanged list is not written again, which also keeps the documents' ids.
+     * Entries are dropped once the job is complete or failed, so the map only holds the jobs in
+     * progress.
      */
     private final Map<String, List<Document>> savedDocuments = new ConcurrentHashMap<>();
 
@@ -73,8 +74,11 @@ public final class JdbcJobStore implements JobStore {
                 jobs.replaceProperties(c, job.id(), job.properties());
                 jobs.replaceSteps(c, job.id(), job.stepRecords());
                 boolean finished = job.state() == JobState.COMPLETE || job.state() == JobState.ERROR;
-                // A finished job's documents are always written in full, as a final record.
-                if (finished || !job.documents().equals(savedDocuments.get(job.id()))) {
+                // A completed job's documents are always written in full, as a final record. A
+                // failed job's are not: it was rolled back to what was last saved, and rewriting
+                // thousands of documents can outlast the grace a shutdown gives it.
+                if (job.state() == JobState.COMPLETE
+                        || !job.documents().equals(savedDocuments.get(job.id()))) {
                     documents.replaceAll(c, job.id(), job.documents());
                 }
                 also.run(c);
@@ -150,8 +154,8 @@ public final class JdbcJobStore implements JobStore {
 
     /**
      * The documents with these ids, and all the documents of their jobs, in one snapshot. A save
-     * gives a job's documents new ids, so reading them apart could pair an id from before a save
-     * with siblings from after it.
+     * that rewrites a job's documents gives them new ids, so reading them apart could pair an id
+     * from before a save with siblings from after it.
      */
     public DocumentSelection selectDocuments(List<Long> ids) throws IOException {
         return readSnapshot(c -> {

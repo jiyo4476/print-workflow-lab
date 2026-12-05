@@ -156,6 +156,41 @@ public class JdbcJobStoreTest {
     }
 
     @Test
+    public void failedJobsUnchangedDocumentsAreNotWrittenAgain() throws Exception {
+        store.save(job);
+        List<Long> ids = ids();
+
+        // A failed job is rolled back to what was last saved, so its final save has nothing new
+        // to write. Writing it anyway would take seconds for a large job, during a shutdown.
+        new WorkflowEngine(TestWorkflows.of(TestWorkflows.step("boom", "Boom")), boom("boom"),
+                folder.getRoot().toPath().resolve("error"), TickingClock.oneSecondTicks(), store)
+                .run(job);
+
+        assertThat(job.state()).isEqualTo(JobState.ERROR);
+        assertThat(store.findJob(job.id()).orElseThrow().summary().state())
+                .isEqualTo(JobState.ERROR);
+        assertThat(ids()).isEqualTo(ids);
+    }
+
+    @Test
+    public void documentsChangedSinceTheLastSaveAreWrittenWhenTheJobFails() throws Exception {
+        store.save(job);
+        job.documents().get(0).properties().put("queue", "exceptions");
+
+        // Abandoning fails the job as it is now, which isn't what was last saved.
+        new WorkflowEngine(TestWorkflows.of(TestWorkflows.step("boom", "Boom")), boom("boom"),
+                folder.getRoot().toPath().resolve("error"), TickingClock.oneSecondTicks(), store)
+                .abandon(job, "boom", "stopped");
+
+        assertThat(store.findDocuments(job.id()).get(0).properties())
+                .containsEntry("queue", "exceptions");
+    }
+
+    private List<Long> ids() throws Exception {
+        return store.findStoredDocuments(job.id()).stream().map(StoredDocument::id).toList();
+    }
+
+    @Test
     public void finishedJobsAreSavedInFull() throws Exception {
         store.save(job);
         try (Connection c = db.connect();

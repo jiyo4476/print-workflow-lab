@@ -381,8 +381,12 @@ public final class InputDevices implements AutoCloseable {
         }
     }
 
-    /** How long an interrupted job gets to fail itself into the error folder. */
-    static final Duration INTERRUPT_GRACE = Duration.ofSeconds(5);
+    /**
+     * How long an interrupted job gets to fail itself into the error folder. A save already
+     * running can't be interrupted and has to finish first; one of 20,000 documents took up to
+     * 9 s on PostgreSQL.
+     */
+    static final Duration INTERRUPT_GRACE = Duration.ofSeconds(15);
 
     private static long remaining(long deadline) {
         return Math.max(0, deadline - System.nanoTime());

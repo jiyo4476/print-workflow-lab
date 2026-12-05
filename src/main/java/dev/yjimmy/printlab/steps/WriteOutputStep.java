@@ -66,7 +66,7 @@ public final class WriteOutputStep implements Step {
     }
 
     @Override
-    public void execute(Job job) throws IOException {
+    public void execute(Job job) throws IOException, InterruptedException {
         // Checked before anything is copied, so a failed job leaves no partial output.
         for (Document doc : job.documents()) {
             for (String reserved : RESERVED_NAMES) {
@@ -94,6 +94,11 @@ public final class WriteOutputStep implements Step {
         lines.add(String.join(",", columns.stream().map(WriteOutputStep::csv).toList()));
         Map<String, Integer> positions = new HashMap<>();
         for (Document doc : job.documents()) {
+            // Copying doesn't notice an interrupt, and a large job takes longer to write than a
+            // shutdown waits. Without documents.csv the partial output reads as unfinished.
+            if (Thread.interrupted()) {
+                throw new InterruptedException("stopped while writing output");
+            }
             String queue = doc.property(RouteDocumentsStep.QUEUE);
             String folder = queue == null ? "" : queue + "/";
             int position = positions.merge(folder, 1, Integer::sum);

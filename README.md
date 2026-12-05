@@ -228,8 +228,10 @@ Work:   C:\print-workflow-lab\work\3fc8bd7b41e0
 ```
 
 `Work:` is where `job.json` and any partial output were left. Job IDs are 12 hex digits. If the
-program is stopped while a job runs, the job fails the same way, with an error saying it was
-interrupted, so its input can be dropped in the hot folder again.
+program is stopped while a job runs, it waits a minute for the job, then interrupts it and
+gives it 15 more seconds. The job fails the same way, with an error saying it was interrupted,
+so its input can be dropped in the hot folder again. A job interrupted while writing output
+leaves a partial `output/<jobId>/` with no `documents.csv`.
 
 Each failed job gets its own folder, so two failed files with the same name never overwrite each
 other. If the input can't be moved, `error.txt` adds a `Note:` line saying where it was left.
