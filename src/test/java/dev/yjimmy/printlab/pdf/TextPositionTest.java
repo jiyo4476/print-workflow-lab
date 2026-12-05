@@ -242,6 +242,9 @@ public class TextPositionTest {
         assertThat(assertThrows(UnsupportedContentException.class,
                 () -> glyphs("BT /F1 10 Tf -1 0 0 1 300 300 Tm (A) Tj ET")).getMessage())
                 .contains("isn't horizontal");
+        assertThat(assertThrows("turned 5 degrees: a > 0, but |b| > a/1000", UnsupportedContentException.class,
+                () -> glyphs("0.996 0.087 -0.087 0.996 0 0 cm BT /F1 10 Tf 100 700 Td (A) Tj ET")).getMessage())
+                .contains("isn't horizontal");
 
         assertAt(glyphs("BT /F1 10 Tf 1 0 0.2 1 100 700 Tm (A) Tj ET").get(0), 100, 92);
         assertAt(glyphs("1 0 0 -1 0 792 cm BT /F1 10 Tf 1 0 0 -1 100 100 Tm (A) Tj ET").get(0), 100, 100);
