@@ -56,6 +56,9 @@ Plain JDBC rather than an ORM is deliberate practice in SQL schema design and qu
   A property name or value, error message, step name, queue or format too long for its column is
   stored cut short, ending in `...`, and NUL characters are dropped, so such a value can't stop a
   job's state being saved. A job ticket line over those limits fails the job with its line number.
+- **FR-6a** Job and document properties come back in the order they were saved (`prop_order`,
+  added in V3), so `documents.csv` keeps its column order after a retry or reprint. Rows saved
+  before V3 come back by name.
 - **FR-7** A job completed before a restart is readable after it; a failed job is stored with its
   error and failing step.
 
