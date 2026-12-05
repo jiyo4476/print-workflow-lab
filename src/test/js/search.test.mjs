@@ -116,6 +116,30 @@ describe('search', () => {
     assert.match(main().querySelector('.search-summary').textContent, /Showing 51–60 of 60/);
   });
 
+  it('anOffsetPastTheEndSaysSoAndLeadsBackToTheLastPage', () => {
+    // A bookmark or the back button after the list shrank (review 7, L1).
+    const { window, ajax, main } = startAt('http://localhost/#exceptions?offset=100', {
+      'api/health': { body: { status: 'UP' } },
+      'api/documents': { body: [], headers: { 'X-Total-Count': '10' } },
+    });
+
+    const summary = main().querySelector('.search-summary').textContent;
+    assert.doesNotMatch(summary, /Showing 101/);
+    assert.match(summary, /No documents on this page/);
+    assert.match(summary, /10 in all/);
+    assert.equal(main().querySelector('.page-next').disabled, true);
+    const previous = main().querySelector('.page-prev');
+    assert.equal(previous.disabled, false, 'there is a way back');
+
+    previous.click();
+
+    // The first page's URL has no offset.
+    assert.equal(window.location.hash, '#exceptions', 'Previous goes to the last page with rows');
+    const offsets = ajax.calls.filter((c) => c.url.startsWith('api/documents'))
+      .map((c) => new URL(c.url, 'http://x/').searchParams.get('offset'));
+    assert.deepEqual(offsets, ['100', '0']);
+  });
+
   it('submittingTheFormSearchesFromTheRoute', () => {
     const { window, main } = startAt('http://localhost/#search', {
       'api/health': { body: { status: 'UP' } },

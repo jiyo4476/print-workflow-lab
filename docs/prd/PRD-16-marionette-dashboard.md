@@ -60,7 +60,9 @@ the place the Java and JavaScript skills show up together.
 - **FR-7a** Search results come a page at a time (`limit` 50, PRD-14 FR-4). The view shows
   "Showing 1–50 of N" from the `X-Total-Count` header, with **Previous** and **Next** buttons,
   disabled on the first and last page. The page's `offset` is in the URL, so back and forward
-  buttons and a bookmarked link return to the same page.
+  buttons and a bookmarked link return to the same page. An offset past the end (the list has
+  shrunk since) says there are no documents on this page and how many there are in all, and
+  **Previous** goes to the last page that has rows (review 7, L1).
 - **FR-8** The structure view renders nested AFP groups and PDF objects from the API, and nodes
   collapse and expand.
 - **FR-9** Every data value renders as text; no `<%=` anywhere in `src/main/webapp/js/`.
