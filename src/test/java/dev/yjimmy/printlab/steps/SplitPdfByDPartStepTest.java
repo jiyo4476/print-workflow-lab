@@ -18,6 +18,7 @@ import java.util.Arrays;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.stream.Stream;
 import org.apache.pdfbox.Loader;
 import org.apache.pdfbox.cos.COSName;
 import org.apache.pdfbox.pdmodel.PDDocument;
@@ -336,7 +337,7 @@ public class SplitPdfByDPartStepTest {
         try (PDDocument first = Loader.loadPDF(job.documents().get(0).file().toFile())) {
             assertThat(first.isEncrypted()).isFalse();
         }
-        assertThat(job.workDir().resolve("normalized.pdf")).doesNotExist();
+        assertNoCleanCopyLeft(job);
     }
 
     @Test
@@ -391,7 +392,7 @@ public class SplitPdfByDPartStepTest {
     public void fileTheReaderCanReadIsNotCopied() throws Exception {
         Job job = run(write(flat(2, "<< /Start 3 0 R /End 4 0 R >>")), params(null, null));
 
-        assertThat(job.workDir().resolve("normalized.pdf")).doesNotExist();
+        assertNoCleanCopyLeft(job);
     }
 
     @Test
@@ -402,7 +403,7 @@ public class SplitPdfByDPartStepTest {
         Job job = run(protect(plain, ""), params(null, REQUIRED));
 
         assertThat(job.documents()).hasSize(4);
-        assertThat(job.workDir().resolve("normalized.pdf")).doesNotExist();
+        assertNoCleanCopyLeft(job);
     }
 
     @Test
@@ -417,7 +418,16 @@ public class SplitPdfByDPartStepTest {
                 .isInstanceOf(IllegalStateException.class)
                 .hasMessageContaining("no DPart tree");
 
-        assertThat(job.workDir().resolve("normalized.pdf")).doesNotExist();
+        assertNoCleanCopyLeft(job);
+    }
+
+    /** The step's clean copy is a temp file, {@code normalized-<random>.pdf}, in the work folder. */
+    private static void assertNoCleanCopyLeft(Job job) throws Exception {
+        try (Stream<Path> files = Files.list(job.workDir())) {
+            assertThat(files.map(f -> f.getFileName().toString()))
+                    .as("clean copies left in the work folder")
+                    .noneMatch(name -> name.startsWith("normalized-"));
+        }
     }
 
     @Test

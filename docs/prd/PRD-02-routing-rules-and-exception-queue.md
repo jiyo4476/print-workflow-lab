@@ -118,13 +118,27 @@ Decisions made while building this PR, beyond the requirements above:
 - `missing` rejects a `value`, and unknown keys in a condition or a route are errors, so typos
   fail at load.
 - Queue names become folder names, so they must match `[A-Za-z0-9][A-Za-z0-9._-]*`; checked at
-  load and again in `WriteOutput`.
+  load and again in `WriteOutput`. They also can't end in `.`, be a Windows device name (`nul`,
+  `con.pdf`, `com1`, ...), be `documents.csv` or look like a numbered output file (`00001.pdf`),
+  and two queues can't differ only in case (`Standard`, `standard`): each of these failed part
+  way through writing, leaving partial output. `WriteOutput` repeats the checks across the job's
+  documents before copying anything, since a reprint's queues come from the database
+  (`RouteDocumentsStepTest.queueNamesTheFileSystemCannotKeepApartFailAtLoad`,
+  `queueNamesThatDifferOnlyInCaseFailAtLoad`,
+  `WriteOutputStepTest.queuesThatDifferOnlyInCaseFailBeforeAnythingIsCopied`,
+  `queueNamedLikeADeviceOrTheCsvFailsBeforeAnythingIsCopied`).
 - `StepRegistry.create` prefixes every step factory's `IllegalArgumentException` with
   `Step '<name>' (<type>): `, which covers NFR-1 for `RouteDocuments` and every existing step.
 - In `WriteOutput`, files are numbered from `00001.pdf` within each queue, the CSV's `position`
   is the position within the queue, and `file` is relative to `output/<jobId>/`
   (`standard/00001.pdf`). Documents without a `queue` (no routing step) go in
   `output/<jobId>/` as before.
+- `documents.csv` values and column names come from the print file, so a field a spreadsheet
+  would run as a formula (starting with `=`, `+`, `-`, `@`, tab or CR) is written with a leading
+  `'` and quoted; a plain number such as `-12.50` is left alone
+  ([Q-22](../OPEN_QUESTIONS.md#q-22--formulas-in-documentscsv)). Tested by
+  `WriteOutputStepTest.csvNeutralisesValuesASpreadsheetWouldRunAsFormulas`,
+  `csvLeavesSignedNumbersAsNumbers` and `csvNeutralisesAColumnNameThatStartsAFormula`.
 - The generator alternates bad addresses (blank name, then 4-digit zip) and picks which
   statements are bad from a separate `Random`, so a seed's good statements are the same with or
   without bad ones.

@@ -127,9 +127,16 @@ report's line total rounded *down* to two decimals, in its own commit.
   (`PROTECTED` names such as `inputFileName` are ignored); no file is a no-op unless
   `required: true`. `ErrorFolder` moves a failed job's ticket next to its input.
   `RouteDocuments` sets the `queue` document
-  property; `WriteOutput` writes each queue to `output/<jobId>/<queue>/`, keeping each
+  property (queue names are folder names: safe characters, no trailing `.`, no Windows device
+  name, not `documents.csv` or `00001.pdf`-like, none differing only in case; checked at load
+  and again by `WriteOutput` before it copies anything); `WriteOutput` writes each queue to `output/<jobId>/<queue>/`, keeping each
   document's file extension, and one `documents.csv` for the job, whose `position`, `sequence`
-  and `file` columns are reserved (a property with one of those names fails the step).
+  and `file` columns are reserved (a property with one of those names fails the step). A CSV
+  value or column name starting with `=`, `+`, `-`, `@`, tab or CR gets a leading `'` and is
+  quoted, so a spreadsheet never runs it as a formula; plain numbers (`-12.50`) are left alone
+  (Q-22). In an `AddBarcode` template, `${sequence}` is the job-wide mailing order and
+  `${queuePosition}` the 1-based place in the document's queue (WriteOutput's `position`); after
+  routing, barcodes use `${queuePosition}`, since each queue is its own print file (Q-20).
 - **`input/`**: `InputDeviceConfig` loads `config/input-devices.yaml` (`{name, folder, glob,
   workflow}`) and validates it: unique names, **one device per folder** (compared normalized,
   case-insensitively on Windows), valid globs, existing workflow files. `InputDevices` builds
@@ -268,7 +275,7 @@ report's line total rounded *down* to two decimals, in its own commit.
   on a patched version. `npm audit` should stay at 0. Don't run `npm audit fix --force`: it downgrades mocha to 11.0.0, which is still affected.
 - **Templates must escape:** use `<%- %>`, never `<%= %>`. `security.test.mjs` scans
   `src/main/webapp/js`. More generally, scraped or file-derived values are always shown as text,
-  never HTML (logs, API JSON, dashboard).
+  never HTML (logs, API JSON, dashboard), and never as a spreadsheet formula (`documents.csv`).
 - **Java tests use JUnit 4 only** (4.13.2 + AssertJ). Do not add JUnit 5 or Vintage. Test classes
   and methods are `public`; use the `TemporaryFolder` rule for files and `assertThrows`; put the
   message first in `assertEquals(message, expected, actual)`. Name tests after behavior
@@ -280,7 +287,8 @@ report's line total rounded *down* to two decimals, in its own commit.
   `WriteOutput.outputDir`), `RecordingStep` (records calls, can throw on the Nth call),
   `TickingClock` (deterministic clock, +1 s per read), `AfpBytes` (builds AFP fields, TLEs and
   triplets as bytes), `PdfBytes` (builds a PDF from object text, with the xref offsets worked
-  out), `ClassicPdf` (a seeded statement PDF, same bytes every time). Always give the engine an `errorDir` under
+  out), `ClassicPdf` (a seeded statement PDF, same bytes every time), `Barcodes` (renders a page and
+  decodes the `AddBarcode` symbol in a box). Always give the engine an `errorDir` under
   the temp folder.
   `web/TomcatTestServer` is embedded Tomcat on a random port for HTTP-level servlet tests.
   Fixtures go in `src/test/resources/fixtures/` and are loaded from the classpath. Update golden
