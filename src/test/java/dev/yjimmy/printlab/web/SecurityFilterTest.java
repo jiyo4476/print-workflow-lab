@@ -111,6 +111,15 @@ public class SecurityFilterTest {
         }
     }
 
+    @Test
+    public void errorPagesOutsideTheApiNameNoServerVersion() throws Exception {
+        Raw missing = send("GET", "/nope.html", "localhost");
+
+        assertEquals("status", 404, missing.status);
+        assertThat(missing.header("content-type")).startsWith("text/plain");
+        assertThat(missing.body).doesNotContainIgnoringCase("tomcat").doesNotContain("<html");
+    }
+
     /** A response read off the socket: status, headers (lower-case names) and body. */
     private record Raw(int status, Map<String, String> headers, String body) {
         String header(String name) {

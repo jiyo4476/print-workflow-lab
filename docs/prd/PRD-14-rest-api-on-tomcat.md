@@ -77,7 +77,9 @@ framework, is practice in request handling, status codes, streaming and lifecycl
   `localhost`, `127.0.0.1`, `[::1]` or a name in `PRINTLAB_ALLOWED_HOSTS` (comma-separated, ports
   ignored, read like FR-9) gets 421, JSON under `/api`. Every response carries
   `X-Frame-Options: DENY`, `Content-Security-Policy: frame-ancestors 'none'` and
-  `X-Content-Type-Options: nosniff`.
+  `X-Content-Type-Options: nosniff`. An error outside the API (a missing file) is a one-line
+  text body, not Tomcat's HTML page with its version
+  (`SecurityFilterTest.errorPagesOutsideTheApiNameNoServerVersion`).
 
 **Non-functional**
 - **NFR-1** `Cache-Control: no-store` on API responses.

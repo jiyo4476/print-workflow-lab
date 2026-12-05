@@ -168,7 +168,9 @@ report's line total rounded *down* to two decimals, in its own commit.
   traces, cross-site POSTs refused. `SecurityFilter` covers every path, static files included:
   a `Host` other than `localhost`, `127.0.0.1`, `[::1]` or a name in `PRINTLAB_ALLOWED_HOSTS`
   (ports ignored) gets 421 (DNS rebinding, Q-24), and every response sets
-  `X-Frame-Options: DENY`, `Content-Security-Policy: frame-ancestors 'none'` and `nosniff`.
+  `X-Frame-Options: DENY`, `Content-Security-Policy: frame-ancestors 'none'` and `nosniff`; it
+  turns `sendError` into a one-line text body, so Tomcat's error page (with its version) never
+  shows for the app's own errors (the image also turns that page's report and version off).
   Compose and the Jenkins deploy pass the host names they use.
 - **`afp/`** reads MO:DCA, following the MO:DCA Reference AFPC-0004-11. `AfpReader` is a
   streaming `Iterator<StructuredField>` (one field in memory; bad bytes throw

@@ -10,6 +10,7 @@ import jakarta.servlet.ServletResponse;
 import jakarta.servlet.annotation.WebFilter;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
+import jakarta.servlet.http.HttpServletResponseWrapper;
 import java.io.IOException;
 import java.util.LinkedHashSet;
 import java.util.Set;
@@ -31,6 +32,8 @@ import org.slf4j.LoggerFactory;
  *       {@code X-Content-Type-Options: nosniff}: a framed dashboard's own POSTs carry
  *       {@code Sec-Fetch-Site: same-origin}, so a page that tricks an operator into clicking
  *       Retry or Reprint would get past {@code JsonServlet}'s cross-site check.</li>
+ *   <li><b>No server version in error pages.</b> An error the app sends (a missing file) gets a
+ *       one-line text body, not Tomcat's HTML page.</li>
  * </ul>
  */
 @WebFilter(filterName = "security", urlPatterns = "/*")
@@ -84,7 +87,39 @@ public class SecurityFilter implements Filter {
             refuse(req, resp, host);
             return;
         }
-        chain.doFilter(request, response);
+        chain.doFilter(request, new PlainErrors(resp));
+    }
+
+    /**
+     * Answers {@code sendError} (a missing static file, say) with a one-line text body instead of
+     * Tomcat's HTML error page, which names the Tomcat version. The API servlets write their own
+     * JSON errors; errors Tomcat raises before the app sees the request (a malformed request
+     * line) still get its page, which the image configures to leave the version out.
+     */
+    private static final class PlainErrors extends HttpServletResponseWrapper {
+
+        PlainErrors(HttpServletResponse response) {
+            super(response);
+        }
+
+        @Override
+        public void sendError(int status) throws IOException {
+            sendError(status, null);
+        }
+
+        @Override
+        public void sendError(int status, String message) throws IOException {
+            if (isCommitted()) {
+                super.sendError(status, message);
+                return;
+            }
+            resetBuffer();
+            setStatus(status);
+            setContentType("text/plain");
+            setCharacterEncoding("UTF-8");
+            setHeader("Cache-Control", "no-store");
+            getWriter().write(status + (status == 404 ? " Not Found" : " Error") + "\n");
+        }
     }
 
     private static void refuse(HttpServletRequest req, HttpServletResponse resp, String host)

@@ -56,6 +56,12 @@ RUN usermod -l printlab -d /home/printlab -m -G "" ubuntu \
         /data/work /data/output /data/error \
     && chown -R printlab:printlab /data
 
+# Tomcat's own error pages (for requests it refuses before the app sees them) name no version and
+# show no report. The app answers its own errors without them (SecurityFilter).
+RUN sed -i 's|</Host>|  <Valve className="org.apache.catalina.valves.ErrorReportValve" showReport="false" showServerInfo="false" />\n      </Host>|' \
+        /usr/local/tomcat/conf/server.xml \
+    && grep -q 'showServerInfo="false"' /usr/local/tomcat/conf/server.xml
+
 USER printlab
 
 EXPOSE 8080

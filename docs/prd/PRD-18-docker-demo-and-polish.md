@@ -120,6 +120,9 @@ to present and easy to check.
   PDF splitters are best given about 64 MB + 1.8 KB per object of the input file (README, "Memory
   and large files"); with less they warn, and if the heap runs out the job fails with the heap to
   ask for.
+- The image sets Tomcat's `ErrorReportValve` to `showReport="false" showServerInfo="false"`,
+  so even the error pages Tomcat writes itself (for requests it refuses before the app sees
+  them) don't name its version. The app's own errors never use that page (PRD-14 FR-11).
 - The Dockerfile's build stage runs `./mvnw -B -DskipTests package`. Tests run in the normal CI
   job, not in the image build.
 - The smoke test script:
