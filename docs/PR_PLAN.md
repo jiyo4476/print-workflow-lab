@@ -423,12 +423,15 @@ connectors with rules.
 - Unit — `HotFolderWatcherTest` (the basics landed in GitHub #17)
   - `jobTicketsAreNeverHandedOffEvenWhenTheGlobMatches`
   - `unmatchedFileIsLoggedOnceWhileItStays`
+  - `inputWaitsForItsTicketToStopGrowing`, `aFileIsHandedOffOnlyOnceItsSizeStopsChanging`,
+    `theWaitBetweenSizeChecksIsARealSleep`
 - Unit — `AppDevicesTest` (`run` with no arguments, `--devices`, `run <workflow>`)
 - Integration — `InputDevicesTest` (waits on a job-done callback, no fixed sleeps)
   - `pdfAndAfpDroppedInTheirFoldersRunTheirWorkflows`
   - `jobRecordsItsInputDevice`
   - `jobTicketTravelsWithItsInputOnAnyDevice`
   - `badWorkflowFailsAtStartupNamingTheDevice`, `devicesSharingAFolderFailAtStartup`
+  - `closeWaitsForARunningJobWithinItsTimeout`
 
 ---
 
@@ -854,7 +857,10 @@ inside it.
     `retryRunsFromTheFailedStepAndRecordsIt`, `doubleSubmitRetryDoesNotRunTwice`
   - `retryMovesTheInputBackFromTheErrorFolder`, `retryWithTheInputGoneIsRefused`
 - Device thread — `WorkflowContextListenerTest`: `failedJobIsRetriedThroughTheApiOnTheDeviceThread`,
-  `reprintRunsThroughTheReprintWorkflowOnTheDeviceThread`
+  `reprintRunsThroughTheReprintWorkflowOnTheDeviceThread`,
+  `retryFromAStepThatCannotRunAgainIs409AndLeavesTheErrorFolder`; `InputDevicesTest`:
+  `retryFromAStepThatCannotRunAgainIsRefusedBeforeItIsQueued`,
+  `aRetryRunsItsDoneCallbackOnceTheJobHasFinished`
 - Workflow — `ReprintWorkflowTest`: `reprintedPdfHasReprintMarkerOnEveryPage`,
   `reprintedAfpHasReprintTleAndMarkOnEveryPage`
 - Unit — `MarkReprintStepTest`, `WriteOutputStepTest.rerunReplacesAnEarlierRunsPartialOutput`

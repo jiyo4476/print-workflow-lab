@@ -98,12 +98,15 @@ case-insensitively on Windows); nested folders are allowed because watching isn'
   `duplicateDeviceNamesFail`, `twoDevicesOnTheSameFolderFail`, `nestedFoldersAreDifferentFolders`,
   `invalidGlobFails`, `missingFieldFailsNamingIt`, `emptyDeviceListFails`, `unknownKeyFails`
 - Unit — `HotFolderWatcherTest` (the basics landed in GitHub #17): new
-  `jobTicketsAreNeverHandedOffEvenWhenTheGlobMatches`, `unmatchedFileIsLoggedOnceWhileItStays`
+  `jobTicketsAreNeverHandedOffEvenWhenTheGlobMatches`, `unmatchedFileIsLoggedOnceWhileItStays`;
+  later `inputWaitsForItsTicketToStopGrowing`, `aFileIsHandedOffOnlyOnceItsSizeStopsChanging`,
+  `theWaitBetweenSizeChecksIsARealSleep`
 - Unit — `JobIntakeTest.claimForADeviceRecordsTheDevice`,
   `SetJobPropsFromTextFileStepTest.ticketCannotChangeWhatTheAppSetsAtIntake`, `AppDevicesTest.*`
 - Integration — `InputDevicesTest`: `pdfAndAfpDroppedInTheirFoldersRunTheirWorkflows`,
   `jobRecordsItsInputDevice`, `jobTicketTravelsWithItsInputOnAnyDevice`,
-  `badWorkflowFailsAtStartupNamingTheDevice`, `devicesSharingAFolderFailAtStartup`
+  `badWorkflowFailsAtStartupNamingTheDevice`, `devicesSharingAFolderFailAtStartup`,
+  `closeWaitsForARunningJobWithinItsTimeout`
 - Unit — links (FR-8; skipped where the process can't make a symlink, such as Windows without
   Developer Mode, run on Linux in CI): `HotFolderWatcherTest.symlinkedInputIsLeftInTheFolderAndLoggedOnce`,
   `inputWhoseTicketIsASymlinkIsLeftWithItsTicket`,

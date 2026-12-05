@@ -1,6 +1,7 @@
 package dev.yjimmy.printlab.store;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.junit.Assert.assertEquals;
 
 import dev.yjimmy.printlab.testsupport.TestDatabases;
 import dev.yjimmy.printlab.testsupport.TestWorkflows;
@@ -11,13 +12,29 @@ import dev.yjimmy.printlab.workflow.Job;
 import dev.yjimmy.printlab.workflow.JobState;
 import dev.yjimmy.printlab.workflow.StepRegistry;
 import dev.yjimmy.printlab.workflow.WorkflowEngine;
+import java.lang.reflect.Constructor;
+import java.lang.reflect.InvocationTargetException;
+import java.lang.reflect.Method;
+import java.lang.reflect.Proxy;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.sql.Connection;
+import java.sql.Driver;
+import java.sql.DriverManager;
+import java.sql.DriverPropertyInfo;
 import java.sql.ResultSet;
+import java.sql.SQLException;
+import java.sql.SQLFeatureNotSupportedException;
 import java.sql.Statement;
 import java.util.List;
 import java.util.Map;
+import java.util.Properties;
+import java.util.UUID;
+import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicReference;
+import java.util.function.BiFunction;
+import java.util.logging.Logger;
 import org.junit.Before;
 import org.junit.Rule;
 import org.junit.Test;
@@ -121,6 +138,17 @@ public class JdbcJobStoreTest {
     }
 
     @Test
+    public void cutValueDoesNotSplitASurrogatePair() throws Exception {
+        // The 2000-character cut would fall between the two halves of the emoji.
+        job.properties().put("note", "x".repeat(1996) + "😀" + "more");
+
+        store.save(job);
+
+        assertEquals("cut before the whole emoji", "x".repeat(1996) + "...",
+                store.findJob(job.id()).orElseThrow().summary().properties().get("note"));
+    }
+
+    @Test
     public void anErrorMessageTooLongForItsColumnStillSavesTheFailure() throws Exception {
         store.save(job);
         WorkflowEngine engine = new WorkflowEngine(TestWorkflows.of(
@@ -205,5 +233,134 @@ public class JdbcJobStoreTest {
 
         assertThat(job.state()).isEqualTo(JobState.COMPLETE);
         assertThat(documentRows()).isEqualTo(1);
+    }
+
+    @Test
+    public void selectionIsOneSnapshotWhenASaveRewritesTheJobBetweenReads() throws Exception {
+        // Always H2: the save is run between the selection's reads by wrapping its connections.
+        String url = "jdbc:h2:mem:" + UUID.randomUUID().toString().replace("-", "")
+                + ";MODE=PostgreSQL;DB_CLOSE_DELAY=-1";
+        Database.open(url, "sa", "");
+        InterleavingDriver driver = new InterleavingDriver();
+        DriverManager.registerDriver(driver);
+        try {
+            Constructor<Database> wrapped = Database.class.getDeclaredConstructor(
+                    String.class, String.class, String.class);
+            wrapped.setAccessible(true);
+            JdbcJobStore store = new JdbcJobStore(
+                    wrapped.newInstance(InterleavingDriver.PREFIX + url, "sa", ""),
+                    TickingClock.oneSecondTicks());
+            job.documents().add(new Document(2, null, Map.of("accountNumber", "222"), 2));
+            store.save(job);
+            long first = store.findStoredDocuments(job.id()).get(0).id();
+            // Rewriting the documents gives them new ids.
+            driver.beforeSecondQuery(() -> {
+                job.documents().add(new Document(3, null, Map.of("accountNumber", "333"), 3));
+                store.save(job);
+            });
+
+            DocumentSelection selection = store.selectDocuments(List.of(first));
+
+            assertThat(driver.ran()).as("the save ran between the reads").isTrue();
+            assertThat(store.findStoredDocuments(job.id())).as("after the save").hasSize(3)
+                    .extracting(StoredDocument::id).doesNotContain(first);
+            assertThat(selection.byJob().get(job.id())).as("siblings read with the selection")
+                    .hasSize(2).extracting(StoredDocument::id).contains(first);
+        } finally {
+            DriverManager.deregisterDriver(driver);
+        }
+    }
+
+    /**
+     * Opens {@code jdbc:interleave:<url>} as {@code <url>}, and runs a task once, just before the
+     * second statement on one connection: the first connection to get that far after
+     * {@link #beforeSecondQuery} is called.
+     */
+    private static final class InterleavingDriver implements Driver {
+        static final String PREFIX = "jdbc:interleave:";
+        private final AtomicReference<ThrowingTask> task = new AtomicReference<>();
+        private final AtomicBoolean ran = new AtomicBoolean();
+
+        @FunctionalInterface
+        interface ThrowingTask {
+            void run() throws Exception;
+        }
+
+        void beforeSecondQuery(ThrowingTask next) {
+            task.set(next);
+        }
+
+        boolean ran() {
+            return ran.get();
+        }
+
+        @Override
+        public Connection connect(String url, Properties info) throws SQLException {
+            if (!acceptsURL(url)) {
+                return null;
+            }
+            Connection c = DriverManager.getConnection(url.substring(PREFIX.length()), info);
+            AtomicInteger executions = new AtomicInteger();
+            // Statements are wrapped as the interface their method returns (PreparedStatement...).
+            return (Connection) proxy(Connection.class, c, name -> { }, (method, result) ->
+                    result instanceof Statement ? proxy(method.getReturnType(), result, name -> {
+                        if (name.startsWith("execute") && executions.incrementAndGet() == 2) {
+                            ThrowingTask next = task.getAndSet(null);
+                            if (next != null) {
+                                next.run();
+                                ran.set(true);
+                            }
+                        }
+                    }, (m, r) -> r) : result);
+        }
+
+        @FunctionalInterface
+        private interface Before {
+            void call(String methodName) throws Exception;
+        }
+
+        /** {@code target} as {@code type}, calling {@code before} first and mapping each result. */
+        private static Object proxy(Class<?> type, Object target, Before before,
+                BiFunction<Method, Object, Object> after) {
+            return Proxy.newProxyInstance(type.getClassLoader(), new Class<?>[] {type},
+                    (self, method, args) -> {
+                        before.call(method.getName());
+                        try {
+                            return after.apply(method, method.invoke(target, args));
+                        } catch (InvocationTargetException e) {
+                            throw e.getCause();
+                        }
+                    });
+        }
+
+        @Override
+        public boolean acceptsURL(String url) {
+            return url.startsWith(PREFIX);
+        }
+
+        @Override
+        public DriverPropertyInfo[] getPropertyInfo(String url, Properties info) {
+            return new DriverPropertyInfo[0];
+        }
+
+        @Override
+        public int getMajorVersion() {
+            return 1;
+        }
+
+        @Override
+        public int getMinorVersion() {
+            return 0;
+        }
+
+        @Override
+        public boolean jdbcCompliant() {
+            return false;
+        }
+
+        @Override
+        public Logger getParentLogger() throws SQLFeatureNotSupportedException {
+            throw new SQLFeatureNotSupportedException();
+        }
     }
 }
