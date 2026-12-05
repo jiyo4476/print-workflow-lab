@@ -55,6 +55,9 @@ public final class WriteOutputStep implements Step {
      */
     static final String INPUT_SEQUENCE = "inputSequence";
 
+    /** The job's document properties file, written in {@code <jobId>/} next to the queues. */
+    static final String CSV_NAME = "documents.csv";
+
     private static final List<String> RESERVED_NAMES =
             List.of("position", "sequence", "file", INPUT_SEQUENCE);
 
@@ -72,7 +75,9 @@ public final class WriteOutputStep implements Step {
 
     @Override
     public void execute(Job job) throws IOException, InterruptedException {
-        // Checked before anything is copied, so a failed job leaves no partial output.
+        // Checked before anything is copied, so a failed job leaves no partial output. Queues
+        // are checked here too, not only by RouteDocuments: a reprint's come from the database.
+        List<String> queues = new ArrayList<>();
         for (Document doc : job.documents()) {
             for (String reserved : RESERVED_NAMES) {
                 if (doc.properties().containsKey(reserved)) {
@@ -84,9 +89,10 @@ public final class WriteOutputStep implements Step {
             }
             String queue = doc.property(RouteDocumentsStep.QUEUE);
             if (queue != null) {
-                RouteDocumentsStep.checkQueueName(queue);
+                queues.add(RouteDocumentsStep.checkQueueName(queue));
             }
         }
+        RouteDocumentsStep.checkQueuesDiffer(queues);
         Path jobOut = outputDir.resolve(job.id());
         deleteRecursively(jobOut);
         Files.createDirectories(jobOut);
@@ -123,7 +129,7 @@ public final class WriteOutputStep implements Step {
             }
             lines.add(String.join(",", row));
         }
-        Files.write(jobOut.resolve("documents.csv"), lines);
+        Files.write(jobOut.resolve(CSV_NAME), lines);
         job.properties().put("outputDir", jobOut.toString());
     }
 

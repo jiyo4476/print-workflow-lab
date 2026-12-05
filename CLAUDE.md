@@ -124,7 +124,9 @@ report's line total rounded *down* to two decimals, in its own commit.
   (`PROTECTED` names such as `inputFileName` are ignored); no file is a no-op unless
   `required: true`. `ErrorFolder` moves a failed job's ticket next to its input.
   `RouteDocuments` sets the `queue` document
-  property; `WriteOutput` writes each queue to `output/<jobId>/<queue>/`, keeping each
+  property (queue names are folder names: safe characters, no trailing `.`, no Windows device
+  name, not `documents.csv` or `00001.pdf`-like, none differing only in case; checked at load
+  and again by `WriteOutput` before it copies anything); `WriteOutput` writes each queue to `output/<jobId>/<queue>/`, keeping each
   document's file extension, and one `documents.csv` for the job, whose `position`, `sequence`
   and `file` columns are reserved (a property with one of those names fails the step). A CSV
   value or column name starting with `=`, `+`, `-`, `@`, tab or CR gets a leading `'` and is

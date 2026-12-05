@@ -10,6 +10,7 @@ import dev.yjimmy.printlab.workflow.Job;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
 import org.junit.Before;
 import org.junit.Rule;
@@ -177,6 +178,34 @@ public class WriteOutputStepTest {
         assertThrows(IllegalArgumentException.class, this::write);
 
         assertThat(outputDir.resolve(job.id())).doesNotExist();
+    }
+
+    @Test
+    public void queuesThatDifferOnlyInCaseFailBeforeAnythingIsCopied() throws Exception {
+        // Reprint queues come from the database, so WriteOutput can't rely on RouteDocuments.
+        addDocument("a", Map.of("queue", "Standard"));
+        addDocument("b", Map.of("queue", "standard"));
+
+        IllegalArgumentException e =
+                assertThrows(IllegalArgumentException.class, this::write);
+
+        assertThat(e).hasMessageContaining("'Standard'").hasMessageContaining("'standard'");
+        assertThat(outputDir.resolve(job.id())).doesNotExist();
+    }
+
+    @Test
+    public void queueNamedLikeADeviceOrTheCsvFailsBeforeAnythingIsCopied() throws Exception {
+        for (String queue : List.of("nul", "documents.csv", "00001.pdf")) {
+            job.documents().clear();
+            addDocument("a", Map.of("queue", "mail"));
+            addDocument("b", Map.of("queue", queue));
+
+            IllegalArgumentException e =
+                    assertThrows(IllegalArgumentException.class, this::write);
+
+            assertThat(e).as(queue).hasMessageContaining("'" + queue + "'");
+            assertThat(outputDir.resolve(job.id())).as(queue).doesNotExist();
+        }
     }
 
     @Test
