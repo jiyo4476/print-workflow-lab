@@ -208,8 +208,8 @@ ticket with `presort=false` (or `no` / `off`, in any case) skips the presort ste
 | `output/<jobId>/documents.csv` | One row per document with its properties, including `queue`; `file` is the path below `output/<jobId>/`. `position`, `sequence`, `file` and `inputSequence` are reserved (`inputSequence`, the document's position in the input before presort, is the last column): a property with one of those names fails the job |
 | `error/<jobId>/` | Only for failed jobs: the input file and `error.txt` |
 
-`job.json` is rewritten after every step (unless `PRINTLAB_DB_URL` is set, see below), so it always shows how far a job has got: its id,
-state, phase, current step, error message (if it failed), job properties, document count, and
+`job.json` is rewritten as the first step starts and after every step (unless `PRINTLAB_DB_URL` is set, see below), so it always shows how far a job has got: its id,
+state, phase, current step (the one still to finish), error message (if it failed), job properties, document count, and
 each step's phase, start and finish time and outcome (`COMPLETED`, `FAILED`, or `SKIPPED` when the step's
 `when:` was false). It's written to a temp file and then moved into place, so it's
 never half-written.

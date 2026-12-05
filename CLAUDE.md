@@ -57,7 +57,9 @@ report's line total rounded *down* to two decimals, in its own commit.
   order; a step whose `when:` is false for the job's properties is recorded as `SKIPPED`.
   `StepRegistry.create` prefixes a factory's `IllegalArgumentException` with the step name. It times each step with
   the injected `Clock` into a `StepRecord` on the job and rewrites `work/<jobId>/job.json`
-  (`JobSummaryWriter`, atomic temp-file + move) after each one. The first exception puts the job
+  (`JobSummaryWriter`, atomic temp-file + move) as the first one starts and after each one; the
+  saved `currentStep` is the step still to finish, never one that already ran (a restart fails the
+  job there), and the last step's save marks the job complete. The first exception puts the job
   in `ERROR`, records the step as `FAILED`, stops the run, and `ErrorFolder` moves the input to
   `error/<jobId>/` with an `error.txt`. `Job` holds job properties and an ordered, mutable list
   of `Document` records, each with its own property map. Steps communicate only by changing the
