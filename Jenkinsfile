@@ -16,10 +16,16 @@
 // Needs plugins: Pipeline, Git, GitHub Branch Source, Docker Pipeline, Credentials Binding, JUnit,
 // Timestamper.
 //
-// Pinned versions (update them together, and keep pom.xml in step):
-//   JDK     eclipse-temurin 21.0.13_9 (Ubuntu noble)   builds and tests the WAR
+// Pinned versions (update them together, and keep pom.xml, the Dockerfile and
+// docker-compose.yml in step):
+//   JDK     eclipse-temurin 21.0.13_9 (Ubuntu noble)   builds and tests the WAR (also the
+//                                                       Dockerfile's build stage)
 //   Node    26.13.1 LTS "Lithium" (Alpine)              runs the dashboard's Mocha tests
-//   Tomcat  10.1.62 on Temurin 21 (Ubuntu noble)        runs the WAR in the deployed container
+//   Tomcat  10.1.62 on Temurin 21 (Ubuntu noble)        the Dockerfile's runtime stage
+//   PostgreSQL 17 (Alpine)                              repository tests and docker-compose.yml
+//
+// The Jenkins image needs the Docker CLI with the Compose v2 plugin (`docker compose`) for the
+// Compose smoke test.
 
 // Only `main` deploys. BRANCH_NAME is set by a multibranch job; a pull request's build is named
 // PR-<number>, so it never reaches the deploy stages or the database credential they use.
@@ -185,24 +191,52 @@ pipeline {
         }
 
         stage('Build image') {
-            when { expression { deploys() } }
             steps {
-                // Only the WAR goes into the build context, not the workspace and its caches.
-                // When the repo gets its own Dockerfile (plan PR 18), build from that instead.
+                // Every build builds the image from the repository's Dockerfile (PRD-18, AC-1);
+                // .dockerignore keeps the context to the files the build needs. The WAR is built
+                // again inside it, without tests, so the image never depends on this workspace's
+                // target/. Its Maven cache is a BuildKit cache on the dind daemon.
+                // The image is tagged per build (.ci-image) for the Compose smoke test and removed
+                // when the build ends; a deploy also tags it with the build number and latest.
                 sh '''
-                    rm -rf .image && mkdir .image
-                    cp target/print-workflow-lab.war .image/ROOT.war
-                    printf '%s\\n' \
-                        'FROM tomcat:10.1.62-jdk21-temurin-noble@sha256:1c44b4cf0c530ac7e2e03a1fa0a00289fe90690d4583be3ddeabe13cc5e05196' \
-                        'RUN apt-get update && apt-get install -y --no-install-recommends fontconfig fonts-liberation fonts-dejavu-core && rm -rf /var/lib/apt/lists/*' \
-                        'RUN rm -rf /usr/local/tomcat/webapps/*' \
-                        'COPY ROOT.war /usr/local/tomcat/webapps/ROOT.war' \
-                        'EXPOSE 8080' \
-                        > .image/Dockerfile
+                    tag=$(printf 'ci-%s' "$BUILD_TAG" | tr 'A-Z' 'a-z' | tr -c 'a-z0-9_.\\n-' '-' | cut -c1-120)
+                    echo "$IMAGE_REPO:$tag" > .ci-image
                     docker build \
                         --label org.opencontainers.image.source="$SCM_URL" \
                         --label org.opencontainers.image.revision="$(git rev-parse HEAD)" \
-                        -t "$IMAGE_REPO:$BUILD_NUMBER" -t "$IMAGE_REPO:latest" .image
+                        -t "$(cat .ci-image)" .
+                '''
+                script {
+                    if (deploys()) {
+                        sh '''
+                            docker tag "$(cat .ci-image)" "$IMAGE_REPO:$BUILD_NUMBER"
+                            docker tag "$(cat .ci-image)" "$IMAGE_REPO:latest"
+                        '''
+                    }
+                }
+            }
+        }
+
+        stage('Compose smoke test') {
+            environment {
+                // On the dind daemon, apart from the deployed app's HOST_PORT and from builds on
+                // other executors. The data folder is in the workspace, which dind can also see.
+                SMOKE_HOST = "${env.DEPLOY_HOST}"
+                SMOKE_PROJECT = "pwl-smoke-${env.EXECUTOR_NUMBER}"
+                SMOKE_BUILD = '0'
+                SMOKE_TIMEOUT = '120'
+            }
+            steps {
+                // docker/compose-smoke.sh: docker compose up, wait for /api/health, generate a PDF
+                // and an AFP run with `printlab` in the app container, wait until both jobs are
+                // COMPLETE, then docker compose down -v. It cleans up after itself on failure.
+                sh '''
+                    docker compose version
+                    export PRINTLAB_IMAGE="$(cat .ci-image)"
+                    export PRINTLAB_PORT=$((18080 + EXECUTOR_NUMBER))
+                    export TMPDIR="$WORKSPACE/.smoke"
+                    mkdir -p "$TMPDIR"
+                    sh docker/compose-smoke.sh
                 '''
             }
         }
@@ -297,6 +331,11 @@ pipeline {
             sh '''
                 docker rm -f "$PG_CONTAINER" >/dev/null 2>&1 || true
                 docker network rm "$PG_NETWORK" >/dev/null 2>&1 || true
+                # The per-build image tag. A deployed image keeps its numbered tag; any other
+                # build's image goes, and its layers stay in the build cache.
+                if [ -f .ci-image ]; then
+                    docker rmi "$(cat .ci-image)" >/dev/null 2>&1 || true
+                fi
             '''
         }
         success {
