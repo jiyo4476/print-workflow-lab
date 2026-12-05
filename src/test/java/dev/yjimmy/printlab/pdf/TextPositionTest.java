@@ -133,6 +133,17 @@ public class TextPositionTest {
         assertEquals("width on the page", 13.34, a.width(), 1e-9);
     }
 
+    /** The crop box is clipped to the media box (14.11.2), as PDFBox's getCropBox does. */
+    @Test
+    public void cropBoxIsClippedToTheMediaBox() {
+        String content = "BT /F1 10 Tf 72 700 Td (A) Tj ET";
+        Glyph taller = glyphs(page("/CropBox [0 0 612 900]", content, HELVETICA, new PdfBytes("1.4"))).get(0);
+        assertAt(taller, 72, 92);
+
+        Glyph wider = glyphs(page("/CropBox [-50 -50 700 700]", content, HELVETICA, new PdfBytes("1.4"))).get(0);
+        assertAt(wider, 72, 0);
+    }
+
     @Test
     public void textInAFormXObjectIsFound() {
         PdfDocumentReader pdf = page("", "q 1 0 0 1 0 -100 cm /Fm1 Do Q BT /F1 10 Tf 0 0 Td (B) Tj ET", HELVETICA,
@@ -143,6 +154,41 @@ public class TextPositionTest {
         assertEquals("AB", text(glyphs));
         assertAt(glyphs.get(0), 150, 192);
         assertAt(glyphs.get(1), 0, 792);
+    }
+
+    /**
+     * A form inherits the font the page's {@code Tf} chose (8.10.1), not whatever its own
+     * resources call by that name: here the form's /F1 is Courier with A renamed to Z. PDFBox
+     * gives "AB" at 72 and 78.67.
+     */
+    @Test
+    public void formWithoutTfUsesTheFontThePageChose() {
+        String courierZ = "<< /Type /Font /Subtype /Type1 /BaseFont /Courier /Encoding << /Differences [65 /Z] >> >>";
+        String formText = "BT 72 700 Td (AB) Tj ET";
+        PdfDocumentReader ownF1 = page("", "/F1 10 Tf /Fm1 Do", HELVETICA, new PdfBytes("1.4")
+                .stream(6, "/Subtype /Form /Resources << /Font << /F1 7 0 R >> >>", formText.getBytes(StandardCharsets.US_ASCII))
+                .object(7, courierZ));
+        List<Glyph> glyphs = glyphs(ownF1);
+
+        assertEquals("the page's Helvetica, not the form's /F1", "AB", text(glyphs));
+        assertAt(glyphs.get(0), 72, 92);
+        assertAt(glyphs.get(1), 78.67, 92);
+
+        PdfDocumentReader noFonts = page("", "/F1 10 Tf /Fm1 Do", HELVETICA, new PdfBytes("1.4")
+                .stream(6, "/Subtype /Form /Resources << >>", formText.getBytes(StandardCharsets.US_ASCII)));
+        assertEquals("a form with no /Font resources still has the page's font", "AB", text(glyphs(noFonts)));
+    }
+
+    /** And the other way: a font a form sets is gone once the form is drawn. */
+    @Test
+    public void fontAFormSetsIsUndoneAfterTheForm() {
+        String courierZ = "<< /Type /Font /Subtype /Type1 /BaseFont /Courier /Encoding << /Differences [65 /Z] >> >>";
+        PdfDocumentReader pdf = page("", "/F1 10 Tf /Fm1 Do BT 72 700 Td (A) Tj ET", HELVETICA, new PdfBytes("1.4")
+                .stream(6, "/Subtype /Form /Resources << /Font << /F1 7 0 R >> >>",
+                        "/F1 10 Tf BT 72 600 Td (A) Tj ET".getBytes(StandardCharsets.US_ASCII))
+                .object(7, courierZ));
+
+        assertEquals("the form's Courier, then the page's Helvetica again", "ZA", text(glyphs(pdf)));
     }
 
     @Test
@@ -195,6 +241,9 @@ public class TextPositionTest {
                 .contains("page 1 draws text that isn't horizontal and left to right");
         assertThat(assertThrows(UnsupportedContentException.class,
                 () -> glyphs("BT /F1 10 Tf -1 0 0 1 300 300 Tm (A) Tj ET")).getMessage())
+                .contains("isn't horizontal");
+        assertThat(assertThrows("turned 5 degrees: a > 0, but |b| > a/1000", UnsupportedContentException.class,
+                () -> glyphs("0.996 0.087 -0.087 0.996 0 0 cm BT /F1 10 Tf 100 700 Td (A) Tj ET")).getMessage())
                 .contains("isn't horizontal");
 
         assertAt(glyphs("BT /F1 10 Tf 1 0 0.2 1 100 700 Tm (A) Tj ET").get(0), 100, 92);
@@ -287,6 +336,45 @@ public class TextPositionTest {
                 .contains("page 1 is rotated (/Rotate 90)");
         assertEquals("360 is unrotated", 1,
                 glyphs(page("/Rotate 360", "BT /F1 10 Tf (A) Tj ET", HELVETICA, new PdfBytes("1.4"))).size());
+    }
+
+    /** Writers emit 0.0 and 32.0 where an integer belongs; PDFBox reads whole reals, and so do we. */
+    @Test
+    public void wholeRealNumbersAreReadAsIntegers() {
+        String content = "BT /F1 10 Tf (AB) Tj ET";
+        assertEquals("/Rotate 0.0", "AB", text(glyphs(page("/Rotate 0.0", content, HELVETICA, new PdfBytes("1.4")))));
+        assertThat(assertThrows(UnsupportedContentException.class,
+                () -> glyphs(page("/Rotate 90.0", content, HELVETICA, new PdfBytes("1.4")))).getMessage())
+                .contains("page 1 is rotated (/Rotate 90.0)");
+
+        String font = "<< /Subtype /TrueType /BaseFont /ABCDEF+Custom /FirstChar 65.0 /Widths [500 600]"
+                + " /FontDescriptor << /Flags 32.0 >>"
+                + " /Encoding << /BaseEncoding /WinAnsiEncoding /Differences [65.0 /C] >> >>";
+        List<Glyph> glyphs = glyphs(page("", content, font, new PdfBytes("1.4")));
+        assertEquals("/Differences code 65.0", "CB", text(glyphs));
+        assertEquals("/FirstChar 65.0", 6, glyphs.get(1).width(), 1e-9);
+    }
+
+    /** A fraction or an overflow where an integer belongs is reported, not an ArithmeticException. */
+    @Test
+    public void fractionalOrHugeIntegersAreReported() {
+        String content = "BT /F1 10 Tf (A) Tj ET";
+        assertThat(assertThrows(UnsupportedContentException.class,
+                () -> glyphs(page("/Rotate 0.5", content, HELVETICA, new PdfBytes("1.4")))).getMessage())
+                .contains("page 1 has /Rotate 0.5, which isn't a whole number");
+        assertThat(assertThrows(UnsupportedContentException.class,
+                () -> glyphs(page("/Rotate 99999999999", content, HELVETICA, new PdfBytes("1.4")))).getMessage())
+                .contains("/Rotate 99999999999");
+
+        String widths = " /Widths [500] /Encoding /WinAnsiEncoding";
+        assertThat(unsupported("<< /Subtype /TrueType /BaseFont /Custom /FirstChar 65.5" + widths + " >>"))
+                .contains("unsupported font Custom: /FirstChar 65.5 isn't a whole number");
+        assertThat(unsupported("<< /Subtype /TrueType /BaseFont /Custom /FirstChar 65" + widths
+                + " /FontDescriptor << /Flags 32.5 >> >>")).contains("/Flags 32.5 isn't a whole number");
+        assertThat(unsupported("<< /Subtype /Type1 /BaseFont /Helvetica /Encoding << /Differences [65.5 /B] >> >>"))
+                .contains("a font's /Differences array has code 65.5, which isn't a whole number");
+        assertThat(unsupported("<< /Subtype /Type1 /BaseFont /Helvetica /Encoding << /Differences [99999999999 /B] >> >>"))
+                .contains("code 99999999999");
     }
 
     @Test

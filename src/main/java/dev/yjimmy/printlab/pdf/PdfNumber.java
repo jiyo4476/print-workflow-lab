@@ -1,6 +1,7 @@
 package dev.yjimmy.printlab.pdf;
 
 import java.math.BigDecimal;
+import java.util.OptionalInt;
 
 /**
  * An integer ({@code 42}, {@code -3}, {@code +7}) or a real ({@code 3.14}, {@code -.5},
@@ -42,6 +43,19 @@ public record PdfNumber(BigDecimal value, boolean real) implements PdfObject {
             throw new ArithmeticException("not an integer: " + this);
         }
         return value.intValueExact();
+    }
+
+    /**
+     * The value as an {@code int} if it is whole and fits, real or not: writers emit {@code 0.0}
+     * and {@code 32.0} where an integer belongs, and PDFBox reads them. Empty for {@code 0.5} or
+     * a value past an {@code int}.
+     */
+    public OptionalInt wholeIntValue() {
+        try {
+            return OptionalInt.of(value.intValueExact());
+        } catch (ArithmeticException e) {
+            return OptionalInt.empty();
+        }
     }
 
     public double doubleValue() {

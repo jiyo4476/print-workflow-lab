@@ -26,7 +26,9 @@ import java.util.Map;
  * {@value #MAX_GLYPHS} glyphs. Text must run left to right along a
  * horizontal baseline: text that {@code cm}, {@code Tm} or a form's {@code /Matrix} turns
  * fails rather than come out one glyph per line. Fonts are {@link SimpleFont}s; any other font
- * throws {@link UnsupportedContentException}.
+ * throws {@link UnsupportedContentException}. {@code Tf} looks its font up in the resources
+ * current when it runs, and the font object is kept in the graphics state, so a form that shows
+ * text without its own {@code Tf} uses the font its caller chose, as PDFBox does.
  */
 public final class TextPositionExtractor {
 
@@ -55,9 +57,13 @@ public final class TextPositionExtractor {
     /** Every character {@code page} draws, in the order the content draws them. */
     public List<Glyph> glyphs(PdfPage page) {
         PdfObject rotate = pdf.resolve(page.dictionary().get("Rotate"));
-        if (rotate instanceof PdfNumber degrees && Math.floorMod(degrees.intValue(), 360) != 0) {
-            throw new UnsupportedContentException("page " + page.number() + " is rotated (/Rotate "
-                    + degrees + "); only unrotated pages are read");
+        if (rotate instanceof PdfNumber degrees) {
+            int whole = degrees.wholeIntValue().orElseThrow(() -> new UnsupportedContentException("page "
+                    + page.number() + " has /Rotate " + degrees + ", which isn't a whole number of degrees"));
+            if (Math.floorMod(whole, 360) != 0) {
+                throw new UnsupportedContentException("page " + page.number() + " is rotated (/Rotate "
+                        + degrees + "); only unrotated pages are read");
+            }
         }
         double[] box = box(page);
         Run run = new Run(page.number(), box[0], box[3]);
@@ -67,12 +73,26 @@ public final class TextPositionExtractor {
         return run.glyphs;
     }
 
-    /** The crop box, else the media box, as {@code [left bottom right top]}; US Letter if neither. */
+    /**
+     * The crop box clipped to the media box (ISO 32000-1, 14.11.2, as PDFBox's
+     * {@code PDPage.getCropBox} clips it), else the media box, as {@code [left bottom right top]};
+     * US Letter if there's no media box.
+     */
     private double[] box(PdfPage page) {
-        PdfObject value = pdf.resolve(page.dictionary().get("CropBox"));
-        if (!(value instanceof PdfArray)) {
-            value = page.mediaBox().map(PdfObject.class::cast).orElse(null);
+        double[] media = rectangle(page, page.mediaBox().orElse(null));
+        if (media == null) {
+            media = new double[] {0, 0, 612, 792};
         }
+        double[] crop = rectangle(page, pdf.resolve(page.dictionary().get("CropBox")));
+        if (crop == null) {
+            return media;
+        }
+        return new double[] {Math.max(crop[0], media[0]), Math.max(crop[1], media[1]),
+                Math.min(crop[2], media[2]), Math.min(crop[3], media[3])};
+    }
+
+    /** {@code value} as a normalized {@code [left bottom right top]}, or null if it isn't a 4-item array. */
+    private double[] rectangle(PdfPage page, PdfObject value) {
         if (value instanceof PdfArray array && array.size() == 4) {
             double[] n = new double[4];
             for (int i = 0; i < 4; i++) {
@@ -83,7 +103,7 @@ public final class TextPositionExtractor {
             }
             return new double[] {Math.min(n[0], n[2]), Math.min(n[1], n[3]), Math.max(n[0], n[2]), Math.max(n[1], n[3])};
         }
-        return new double[] {0, 0, 612, 792};
+        return null;
     }
 
     /** One page's walk: the state, and the glyphs found so far. */
@@ -108,9 +128,12 @@ public final class TextPositionExtractor {
             for (Operation op = parser.next(); op != null; op = parser.next()) {
                 state.apply(op);
                 switch (op.operator()) {
-                    case "Tj", "'" -> show(op, resources, string(op, 0));
-                    case "\"" -> show(op, resources, string(op, 2));
-                    case "TJ" -> showArray(op, resources);
+                    // The name is looked up now, in the resources Tf runs with; a form inherits the font.
+                    case "Tf" -> state.setFont(pdf.resolve(resource(resources, "Font", state.fontName()))
+                            instanceof PdfDictionary font ? font : null);
+                    case "Tj", "'" -> show(op, string(op, 0));
+                    case "\"" -> show(op, string(op, 2));
+                    case "TJ" -> showArray(op);
                     case "Do" -> form(op, resources, depth);
                     default -> {
                         // State only, or nothing to do with text.
@@ -119,13 +142,13 @@ public final class TextPositionExtractor {
             }
         }
 
-        private void showArray(Operation op, PdfDictionary resources) {
+        private void showArray(Operation op) {
             if (op.operands().size() != 1 || !(op.operands().get(0) instanceof PdfArray array)) {
                 throw new PdfFormatException(op.offset(), "'TJ' needs one array, not " + op.operands());
             }
             for (PdfObject item : array.items()) {
                 if (item instanceof PdfString text) {
-                    show(op, resources, text);
+                    show(op, text);
                 } else if (item instanceof PdfNumber adjustment) {
                     state.advance(-adjustment.doubleValue() / 1000 * state.fontSize() * state.horizontalScaling());
                 } else {
@@ -134,8 +157,8 @@ public final class TextPositionExtractor {
             }
         }
 
-        private void show(Operation op, PdfDictionary resources, PdfString text) {
-            SimpleFont font = font(op, resources);
+        private void show(Operation op, PdfString text) {
+            SimpleFont font = font(op);
             double size = state.fontSize();
             double scaling = state.horizontalScaling();
             for (byte b : text.bytes()) {
@@ -159,13 +182,14 @@ public final class TextPositionExtractor {
             }
         }
 
-        private SimpleFont font(Operation op, PdfDictionary resources) {
+        /** The font the last {@code Tf} chose, as it was looked up then. */
+        private SimpleFont font(Operation op) {
             String name = state.fontName();
             if (name == null) {
                 throw new PdfFormatException(op.offset(), "text is shown before any 'Tf' sets a font");
             }
-            PdfObject entry = pdf.resolve(resource(resources, "Font", name));
-            if (!(entry instanceof PdfDictionary dictionary)) {
+            PdfDictionary dictionary = state.font();
+            if (dictionary == null) {
                 throw new PdfFormatException(op.offset(), "font " + new PdfName(name) + " isn't in the /Font resources");
             }
             return fonts.computeIfAbsent(dictionary, d -> SimpleFont.from(pdf, d));

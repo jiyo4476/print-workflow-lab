@@ -200,16 +200,23 @@ report's line total rounded *down* to two decimals, in its own commit.
   ordinary objects, any other keyword is an operator (not checked against `ContentOperators`,
   Annex A's 73). An inline image is one `BI` operation whose operand is a `PdfStream`; its data
   ends by `/L`, else the size its parameters give when unfiltered, else (or when that size
-  doesn't end at `EI`) a scan for an `EI` followed by content. Operands are capped (1,000 per
+  doesn't end at `EI`) a scan for an `EI` followed by content (32 bytes with no control bytes
+  and a token that lexes within them, so the scan stays linear). Operands are capped (1,000 per
   operator, 100,000 items per array); operators print with `#xx` escapes (`PdfLexer.printable`). PDFBox's `PDFStreamParser` is the oracle for operators but not inline
   images (3.0.3 loses what follows them).
-  `GraphicsState` tracks the CTM (`q`/`Q` stack, `cm`), the text state and the text matrices;
+  `GraphicsState` tracks the CTM (`q`/`Q` stack, at most 1,000 deep counting forms drawn, so a
+  page of `q` can't fill the heap), the text state and the text matrices;
   `Matrix` uses the spec's row vectors (`a.multiply(b)` applies `a` first). `TextPositionExtractor`
-  turns a page into `Glyph`s (top-left coordinates from the crop box, as regions use), following
-  form XObjects; fonts are `SimpleFont`s (`/Widths`, else the Standard 14 AFM files in the PDFBox
+  turns a page into `Glyph`s (top-left coordinates from the crop box clipped to the media box,
+  as regions use and PDFBox does), following
+  form XObjects; `Tf` looks its font up in the resources current when it runs and the state keeps
+  the font dictionary, so a form without its own `Tf` uses its caller's font (8.10.1, as PDFBox
+  does); fonts are `SimpleFont`s (`/Widths`, else the Standard 14 AFM files in the PDFBox
   jar; `SimpleEncoding` reads `encodings.txt`, Annex D). CID and Type 3 fonts, other encodings,
   built-in encodings (symbolic or embedded fonts with no base encoding), rotated pages and
-  non-horizontal text throw `UnsupportedContentException`, never guessed text; a page's content
+  non-horizontal text throw `UnsupportedContentException`, never guessed text (and so does a
+  fractional or overflowing `/Rotate`, `/Flags`, `/FirstChar` or `/Differences` code; whole reals
+  like `32.0` are read, via `PdfNumber.wholeIntValue`, as PDFBox reads them); a page's content
   with its forms is capped (256 MiB drawn, 1,000,000 glyphs). `RegionTextExtractor`
   uses PDFBox's rule (the glyph's baseline start is in the rectangle), drops fake-bold copies as
   PDFBox does, but gives overlapping regions every glyph and orders lines top to bottom;

@@ -59,7 +59,9 @@ is structured.
   operator's `error.txt` gives the reason instead of PDFBox's "the password is incorrect". A file
   with only an owner password opens and splits, and its split documents are not encrypted.
 - **FR-3** Font check. Every font reachable from a page must have a font descriptor that contains
-  `/FontFile`, `/FontFile2` or `/FontFile3`. Fonts are collected from:
+  `/FontFile`, `/FontFile2` or `/FontFile3` that resolves to a stream (a reference to a free or
+  missing object embeds nothing). A Type 0 font's descriptor is on its descendant font; a Type 3
+  font has no font program and passes. Fonts are collected from:
   - the page's `/Resources /Font` dictionary, and
   - the `/Resources /Font` dictionary of every Form XObject the page draws, directly or through
     another Form XObject, to any depth.
@@ -148,6 +150,8 @@ is structured.
   - `encryptedFileFails`
   - `a4PageFailsLetterOnlyCheck`
   - `nonEmbeddedFontFails`, `embeddedFontPasses`
+  - `type0FontIsCheckedThroughItsDescendant`, `type3FontPasses`, `fontFile3CountsAsEmbedded`,
+    `fontFileReferenceToNothingIsNotEmbedded`
   - `nonEmbeddedFontInFormXObjectFails`, `embeddedFontInFormXObjectPasses`
   - `fontInNestedFormXObjectIsChecked` (form drawn by a form, two levels down)
   - `formXObjectCycleDoesNotLoop` (a form that draws itself)

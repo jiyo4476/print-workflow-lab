@@ -139,6 +139,60 @@ public class PreflightPdfStepTest {
         assertThat(only().property("preflight")).isEqualTo("pass");
     }
 
+    /** A Type 0 font's program is on its descendant CID font, so that is where embedding is checked. */
+    @Test
+    public void type0FontIsCheckedThroughItsDescendant() throws Exception {
+        String type0 = "<< /Type /Font /Subtype /Type0 /BaseFont /ABCDEF+MSGothic /Encoding /Identity-H"
+                + " /DescendantFonts [7 0 R] >>";
+        addPdf(onePage("1.4", "[0 0 612 792]", NON_EMBEDDED_ARIAL).object(4, type0)
+                .object(5, "<< /Type /FontDescriptor /FontName /MSGothic /FontFile2 6 0 R >>")
+                .stream(6, "/Length1 0", new byte[0])
+                .object(7, "<< /Type /Font /Subtype /CIDFontType2 /BaseFont /MSGothic /FontDescriptor 5 0 R >>")
+                .build("/Root 1 0 R"));
+        addPdf(onePage("1.4", "[0 0 612 792]", NON_EMBEDDED_ARIAL).object(4, type0)
+                .object(5, "<< /Type /FontDescriptor /FontName /MSGothic >>")
+                .object(7, "<< /Type /Font /Subtype /CIDFontType2 /BaseFont /MSGothic /FontDescriptor 5 0 R >>")
+                .build("/Root 1 0 R"));
+        run(defaults());
+
+        assertThat(job.documents().get(0).property("preflight")).as("descendant embeds it").isEqualTo("pass");
+        assertThat(job.documents().get(1).property("preflightIssues")).as("descendant doesn't")
+                .isEqualTo("page 1: font MSGothic not embedded");
+    }
+
+    /** A Type 3 font's glyphs are content streams in the file: there is no font program to embed. */
+    @Test
+    public void type3FontPasses() throws Exception {
+        addPdf(onePage("1.4", "[0 0 612 792]", NON_EMBEDDED_ARIAL)
+                .object(4, "<< /Type /Font /Subtype /Type3 /FontBBox [0 0 0 0] /FontMatrix [0.001 0 0 0.001 0 0]"
+                        + " /CharProcs << >> /Encoding << /Differences [] >> /FirstChar 0 /LastChar 0 /Widths [0] >>")
+                .build("/Root 1 0 R"));
+        run(defaults());
+        assertThat(only().property("preflight")).isEqualTo("pass");
+    }
+
+    @Test
+    public void fontFile3CountsAsEmbedded() throws Exception {
+        addPdf(onePage("1.4", "[0 0 612 792]", NON_EMBEDDED_ARIAL)
+                .object(4, "<< /Type /Font /Subtype /Type1 /BaseFont /ABCDEF+Minion /FontDescriptor 5 0 R >>")
+                .object(5, "<< /Type /FontDescriptor /FontName /ABCDEF+Minion /FontFile3 6 0 R >>")
+                .stream(6, "/Subtype /Type1C", new byte[0])
+                .build("/Root 1 0 R"));
+        run(defaults());
+        assertThat(only().property("preflight")).isEqualTo("pass");
+    }
+
+    /** A /FontFile2 that points at no object embeds nothing. */
+    @Test
+    public void fontFileReferenceToNothingIsNotEmbedded() throws Exception {
+        addPdf(onePage("1.4", "[0 0 612 792]", NON_EMBEDDED_ARIAL)
+                .object(4, "<< /Type /Font /Subtype /TrueType /BaseFont /Arial /FontDescriptor 5 0 R >>")
+                .object(5, "<< /Type /FontDescriptor /FontName /Arial /FontFile2 99 0 R >>")
+                .build("/Root 1 0 R"));
+        run(defaults());
+        assertThat(only().property("preflightIssues")).isEqualTo("page 1: font Arial not embedded");
+    }
+
     @Test
     public void standard14AllowedWhenConfigured() throws Exception {
         addPdf(withNonEmbeddedArial(onePage("1.4", "[0 0 612 792]", NON_EMBEDDED_ARIAL), "Helvetica")
