@@ -6,7 +6,6 @@ import java.sql.Connection;
 import java.sql.PreparedStatement;
 import java.sql.ResultSet;
 import java.sql.SQLException;
-import java.sql.Statement;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.HashMap;
@@ -25,7 +24,14 @@ import java.util.Optional;
  */
 public final class DocumentRepository {
 
-    /** Replaces the job's documents, and their properties, with {@code documents}. */
+    /** How many documents go to the database in one batch. */
+    private static final int INSERT_CHUNK = 1000;
+
+    /**
+     * Replaces the job's documents, and their properties, with {@code documents}. The rows go in
+     * batches: executing them one document at a time takes round trips that add up to most of a
+     * minute for 20,000 documents on PostgreSQL.
+     */
     public void replaceAll(Connection c, String jobId, List<Document> documents)
             throws SQLException {
         try (PreparedStatement delete = c.prepareStatement(
@@ -33,38 +39,53 @@ public final class DocumentRepository {
             delete.setString(1, jobId);
             delete.executeUpdate();
         }
-        for (Document d : documents) {
-            insert(c, jobId, d);
+        // Only the id is asked back: with every column returned, the PostgreSQL driver can't
+        // know how big the replies get, and waits for each one before sending the next row.
+        try (PreparedStatement insert = c.prepareStatement("""
+                INSERT INTO documents (job_id, doc_sequence, input_sequence, format, queue,
+                    file_path) VALUES (?, ?, ?, ?, ?, ?)""", new String[] {"id"});
+                PreparedStatement insertProperty = c.prepareStatement(
+                        "INSERT INTO document_properties (document_id, prop_name, prop_value)"
+                                + " VALUES (?, ?, ?)")) {
+            for (int from = 0; from < documents.size(); from += INSERT_CHUNK) {
+                insert(insert, insertProperty, jobId, documents.subList(from,
+                        Math.min(documents.size(), from + INSERT_CHUNK)));
+            }
         }
     }
 
-    private static void insert(Connection c, String jobId, Document d) throws SQLException {
-        long id;
-        try (PreparedStatement ps = c.prepareStatement("""
-                INSERT INTO documents (job_id, doc_sequence, input_sequence, format, queue,
-                    file_path) VALUES (?, ?, ?, ?, ?, ?)""", Statement.RETURN_GENERATED_KEYS)) {
-            ps.setString(1, jobId);
-            ps.setInt(2, d.sequence());
-            ps.setInt(3, d.inputSequence());
-            ps.setString(4, Columns.fit(d.property("format"), Columns.FORMAT));
-            ps.setString(5, Columns.fit(d.property("queue"), Columns.QUEUE));
-            ps.setString(6, d.file() == null ? null : d.file().toString());
-            ps.executeUpdate();
-            try (ResultSet keys = ps.getGeneratedKeys()) {
-                keys.next();
-                id = keys.getLong(1);
+    /** One batch of documents, then one batch of all their properties. */
+    private static void insert(PreparedStatement insert, PreparedStatement insertProperty,
+            String jobId, List<Document> documents) throws SQLException {
+        for (Document d : documents) {
+            insert.setString(1, jobId);
+            insert.setInt(2, d.sequence());
+            insert.setInt(3, d.inputSequence());
+            insert.setString(4, Columns.fit(d.property("format"), Columns.FORMAT));
+            insert.setString(5, Columns.fit(d.property("queue"), Columns.QUEUE));
+            insert.setString(6, d.file() == null ? null : d.file().toString());
+            insert.addBatch();
+        }
+        insert.executeBatch();
+        boolean anyProperty = false;
+        // The keys come back in the order the rows were added.
+        try (ResultSet keys = insert.getGeneratedKeys()) {
+            for (Document d : documents) {
+                if (!keys.next()) {
+                    throw new SQLException("the database returned too few document ids");
+                }
+                long id = keys.getLong(1);
+                for (Map.Entry<String, String> e : Columns.fit(d.properties()).entrySet()) {
+                    insertProperty.setLong(1, id);
+                    insertProperty.setString(2, e.getKey());
+                    insertProperty.setString(3, e.getValue());
+                    insertProperty.addBatch();
+                    anyProperty = true;
+                }
             }
         }
-        try (PreparedStatement ps = c.prepareStatement(
-                "INSERT INTO document_properties (document_id, prop_name, prop_value)"
-                        + " VALUES (?, ?, ?)")) {
-            for (Map.Entry<String, String> e : Columns.fit(d.properties()).entrySet()) {
-                ps.setLong(1, id);
-                ps.setString(2, e.getKey());
-                ps.setString(3, e.getValue());
-                ps.addBatch();
-            }
-            ps.executeBatch();
+        if (anyProperty) {
+            insertProperty.executeBatch();
         }
     }
 
