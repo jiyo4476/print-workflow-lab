@@ -552,6 +552,28 @@ public class WorkflowEngineTest {
     }
 
     @Test
+    public void savedStateAlwaysNamesTheStepStillToFinish() throws Exception {
+        List<JobSummary> saved = new ArrayList<>();
+        List<String> savedWhileRunning = new ArrayList<>();
+        registry.register("Peek", params -> job -> savedWhileRunning.add(
+                saved.isEmpty() ? "nothing saved" : saved.get(saved.size() - 1).currentStep()));
+        WorkflowEngine engine = new WorkflowEngine(
+                TestWorkflows.of(step("a", "Peek"), step("b", "Peek")), registry, errorDir,
+                TickingClock.oneSecondTicks(), job -> saved.add(JobSummary.of(job)));
+
+        engine.run(newJob("j30"));
+
+        assertEquals("what a restart would find while each step runs",
+                List.of("a", "b"), savedWhileRunning);
+        for (JobSummary summary : saved) {
+            assertThat(summary.steps()).extracting(StepRecord::name)
+                    .as("a finished step is never saved as the current one")
+                    .doesNotContain(summary.currentStep());
+        }
+        assertEquals(JobState.COMPLETE, saved.get(saved.size() - 1).state());
+    }
+
+    @Test
     public void newIdsAreTwelveHexDigits() {
         assertThat(Job.newId()).matches("[0-9a-f]{12}");
         assertThat(Job.newId()).isNotEqualTo(Job.newId());
