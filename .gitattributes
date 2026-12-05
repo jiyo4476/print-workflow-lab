@@ -6,3 +6,7 @@ mvnw text eol=lf
 *.dump.txt text eol=lf
 *.pdf binary
 *.ttf binary
+
+# Shell scripts run in Linux containers and on the Jenkins agent.
+docker/printlab text eol=lf
+*.sh text eol=lf

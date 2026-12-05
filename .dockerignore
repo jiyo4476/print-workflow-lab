@@ -1,0 +1,7 @@
+# Only the Maven wrapper, pom.xml and src/main go into the image (see Dockerfile).
+*
+!mvnw
+!pom.xml
+!.mvn/wrapper/maven-wrapper.properties
+!src/main/**
+!docker/printlab

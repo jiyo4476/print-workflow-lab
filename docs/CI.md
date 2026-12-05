@@ -16,10 +16,17 @@ containers on a `docker:dind` sidecar that Jenkins reaches over TLS at `tcp://do
    in the JDK image, joined to the network. Each test gets its own schema, dropped when the tests
    finish. The container and network are removed after every build.
 5. **Dashboard tests:** `npm ci --ignore-scripts && npm test` in `node:26.13.1-alpine`.
-6. **Build image, Deploy, Smoke test** (`main` only, when `DEPLOY` is on): packages the WAR into a Tomcat
-   image, runs it on the dind daemon at `HOST_PORT` with the [database settings](#the-apps-database),
-   and waits for `/api/health` to report `UP`. The old container is stopped and kept until then;
-   a failed deploy or smoke test starts it again, with the settings it had.
+6. **Build image:** builds the repository's `Dockerfile` (PRD-18) on the dind daemon, tagged for
+   this build only. It is removed when the build ends, unless it was deployed.
+7. **Compose smoke test:** runs [`docker/compose-smoke.sh`](../docker/compose-smoke.sh) with that
+   image: `docker compose up` (app and PostgreSQL) on port `18080 + EXECUTOR_NUMBER` of the dind
+   daemon, waits for `/api/health`, generates a PDF run and an AFP run with `printlab` in the app
+   container, and waits until both jobs are `COMPLETE`. The stack, its database and its data
+   folder (`.smoke/` in the workspace) are removed afterwards, pass or fail.
+8. **Deploy, Smoke test** (`main` only, when `DEPLOY` is on): runs the image on the dind daemon at
+   `HOST_PORT` with the [database settings](#the-apps-database), and waits for `/api/health` to
+   report `UP`. The old container is stopped and kept until then; a failed deploy or smoke test
+   starts it again, with the settings it had.
 
 Test results are published with JUnit. The JaCoCo report and the WAR are archived.
 
@@ -41,6 +48,12 @@ haven't been tried yet. Jenkins LTS with JDK 21; other versions may work.
 The Jenkins service needs `DOCKER_HOST=tcp://docker:2376`, `DOCKER_TLS_VERIFY=1` and
 `DOCKER_CERT_PATH` pointing at the client certificates. The dind container must be able to
 run privileged.
+
+The Jenkins image needs the Docker CLI with the Buildx and Compose v2 plugins (`docker buildx`,
+`docker compose`; Docker's `docker-buildx-plugin` and `docker-compose-plugin` packages): the
+Dockerfile uses BuildKit features, and the Compose smoke test runs `docker compose`. The dind
+container must see the Jenkins home at the same path as Jenkins does (the usual shared volume),
+because Compose bind-mounts folders from the workspace.
 
 ## Creating the job
 
