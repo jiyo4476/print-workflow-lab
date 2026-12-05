@@ -16,17 +16,17 @@
     <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
     <pdfbox.version>3.0.3</pdfbox.version>
     <zxing.version>3.5.3</zxing.version>
-    <jackson.version>2.18.1</jackson.version>
+    <jackson.version>2.18.12</jackson.version>
     <junit.version>4.13.2</junit.version>
     <assertj.version>3.26.3</assertj.version>
     <jacoco.version>0.8.12</jacoco.version>
     <flyway.version>10.21.0</flyway.version>
-    <postgresql.version>42.7.4</postgresql.version>
+    <postgresql.version>42.7.15</postgresql.version>
     <h2.version>2.2.224</h2.version>
     <!-- Build fails if line coverage drops below this. Raise it deliberately, never lower it to
          get a PR through. See "Coverage" in docs/PR_PLAN.md. -->
     <coverage.line.minimum>0.75</coverage.line.minimum>
-    <tomcat.version>10.1.55</tomcat.version>
+    <tomcat.version>10.1.62</tomcat.version>
     <!-- Port for ./mvnw package cargo:run; override with -Dtomcat.port=8090 if 8080 is taken. -->
     <tomcat.port>8080</tomcat.port>
     <!-- Dashboard libraries, served from WebJars. Keep in sync with package.json (the JS tests
