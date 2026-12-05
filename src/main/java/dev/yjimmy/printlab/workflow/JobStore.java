@@ -3,9 +3,9 @@ package dev.yjimmy.printlab.workflow;
 import java.io.IOException;
 
 /**
- * Where a job's state is kept. The {@link WorkflowEngine} saves the job after every step, and
- * again when it finishes or fails, so whatever the store holds is never more than one step
- * behind.
+ * Where a job's state is kept. The {@link WorkflowEngine} saves the job when it enters its first
+ * step, after every step, and when it fails. The saved current step is the one still to finish,
+ * and the last step's save also marks the job complete.
  *
  * <p>Two implementations: {@link FileJobStore} writes {@code work/<jobId>/job.json} and needs no
  * database; the JDBC store in {@code dev.yjimmy.printlab.store} keeps jobs and documents in

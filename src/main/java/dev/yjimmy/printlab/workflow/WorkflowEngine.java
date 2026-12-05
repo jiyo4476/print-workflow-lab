@@ -3,6 +3,12 @@ package dev.yjimmy.printlab.workflow;
 import dev.yjimmy.printlab.workflow.rules.Condition;
 import dev.yjimmy.printlab.workflow.rules.RuleParser;
 import java.io.IOException;
+import java.nio.file.AccessDeniedException;
+import java.nio.file.DirectoryNotEmptyException;
+import java.nio.file.FileAlreadyExistsException;
+import java.nio.file.FileSystemException;
+import java.nio.file.NoSuchFileException;
+import java.nio.file.NotDirectoryException;
 import java.nio.file.Path;
 import java.time.Clock;
 import java.time.Instant;
@@ -103,7 +109,6 @@ public final class WorkflowEngine {
         log.info("{} resuming workflow '{}' at step '{}'", job, definition.name(), step);
         Instant now = clock.instant();
         job.addStepRecord(new StepRecord(s.name(), s.phase(), now, now, StepOutcome.RETRIED));
-        saveJob(job);
         runFrom(job, indexOf(step));
     }
 
@@ -148,13 +153,20 @@ public final class WorkflowEngine {
                 + step + "'");
     }
 
+    /**
+     * The saved job always names the step that is still to finish: it is saved on entering the
+     * first step, and each later save records one step as done and moves to the next in one go.
+     * A job the app stopped in the middle of is failed at the saved step (and retried from it),
+     * so that must never be a step that already ran.
+     */
     private void runFrom(Job job, int start) {
+        moveToStep(job, start);
+        // An interrupted thread can't write through NIO channels; the failure below saves it.
+        if (start < steps.size() && !Thread.currentThread().isInterrupted()) {
+            saveJob(job);
+        }
         for (int i = start; i < steps.size(); i++) {
             NamedStep s = steps.get(i);
-            if (s.phase() != job.phase()) {
-                log.info("{} entered phase '{}'", job.id(), s.phase().yamlName());
-            }
-            job.moveTo(JobState.PROCESSING, s.phase(), s.name());
             Instant startedAt = clock.instant();
             Snapshot before = Snapshot.of(job);
             if (Thread.interrupted()) {
@@ -200,12 +212,27 @@ public final class WorkflowEngine {
             }
             job.addStepRecord(new StepRecord(s.name(), s.phase(), startedAt, clock.instant(),
                     skipped ? StepOutcome.SKIPPED : StepOutcome.COMPLETED));
+            moveToStep(job, i + 1);
             saveJob(job);
         }
-        // A finished job is in the complete phase, whether or not that phase has steps.
-        job.moveTo(JobState.COMPLETE, Phase.COMPLETE, null);
-        saveJob(job);
+        if (start >= steps.size()) {
+            saveJob(job);
+        }
         log.info("{} complete: {} documents", job, job.documents().size());
+    }
+
+    /** Moves the job to the step at {@code index}, or completes it if there is no such step. */
+    private void moveToStep(Job job, int index) {
+        if (index >= steps.size()) {
+            // A finished job is in the complete phase, whether or not that phase has steps.
+            job.moveTo(JobState.COMPLETE, Phase.COMPLETE, null);
+            return;
+        }
+        NamedStep next = steps.get(index);
+        if (next.phase() != job.phase()) {
+            log.info("{} entered phase '{}'", job.id(), next.phase().yamlName());
+        }
+        job.moveTo(JobState.PROCESSING, next.phase(), next.name());
     }
 
     /**
@@ -254,10 +281,31 @@ public final class WorkflowEngine {
         }
     }
 
-    /** The exception's message, or its class name when it has none (a bare NPE, say). */
+    /**
+     * The exception's message, or its class name when it has none (a bare NPE, say). A file
+     * system exception without a reason has only the path as its message, which says nothing
+     * (and the dashboard hides server paths), so what went wrong is put first.
+     */
     private static String describe(Throwable e) {
         String message = e.getMessage();
-        return message == null || message.isBlank() ? e.getClass().getName() : message;
+        if (message == null || message.isBlank()) {
+            return e.getClass().getName();
+        }
+        if (e instanceof FileSystemException f && f.getReason() == null) {
+            return problem(f) + ": " + message;
+        }
+        return message;
+    }
+
+    private static String problem(FileSystemException e) {
+        return switch (e) {
+            case NoSuchFileException x -> "no such file or folder";
+            case FileAlreadyExistsException x -> "already exists";
+            case AccessDeniedException x -> "access denied";
+            case DirectoryNotEmptyException x -> "folder not empty";
+            case NotDirectoryException x -> "not a folder";
+            default -> e.getClass().getSimpleName();
+        };
     }
 
     /**

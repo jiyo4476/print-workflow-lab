@@ -1,6 +1,10 @@
 package dev.yjimmy.printlab.workflow;
 
 import java.nio.channels.ClosedByInterruptException;
+import java.nio.file.AccessDeniedException;
+import java.nio.file.FileAlreadyExistsException;
+import java.nio.file.FileSystemException;
+import java.nio.file.NoSuchFileException;
 import static dev.yjimmy.printlab.testsupport.TestWorkflows.step;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.tuple;
@@ -212,6 +216,34 @@ public class WorkflowEngineTest {
         assertEquals("bad page", summary.errorMessage());
         assertThat(summary.steps()).extracting(StepRecord::outcome)
                 .containsExactly(StepOutcome.COMPLETED, StepOutcome.FAILED);
+    }
+
+    @Test
+    public void fileErrorThatIsOnlyAPathSaysWhatWentWrong() throws Exception {
+        registry.register("Blocked", params -> job -> {
+            throw new FileAlreadyExistsException("output");
+        });
+        registry.register("Denied", params -> job -> {
+            throw new AccessDeniedException("output");
+        });
+        registry.register("Missing", params -> job -> {
+            throw new NoSuchFileException("output");
+        });
+        registry.register("Locked", params -> job -> {
+            throw new FileSystemException("output", null, "it is in use");
+        });
+
+        assertEquals("already exists: output", errorFrom("j40", "Blocked"));
+        assertEquals("access denied: output", errorFrom("j41", "Denied"));
+        assertEquals("no such file or folder: output", errorFrom("j42", "Missing"));
+        assertEquals("a message with its own reason is kept",
+                "output: it is in use", errorFrom("j43", "Locked"));
+    }
+
+    private String errorFrom(String jobId, String type) throws Exception {
+        Job job = newJob(jobId);
+        run(job, TestWorkflows.of(step("write", type)));
+        return job.errorMessage();
     }
 
     @Test
@@ -549,6 +581,28 @@ public class WorkflowEngineTest {
         assertEquals(JobState.ERROR, job.state());
         assertEquals("ok", job.currentStep());
         assertThat(job.errorMessage()).startsWith("interrupted before the step started");
+    }
+
+    @Test
+    public void savedStateAlwaysNamesTheStepStillToFinish() throws Exception {
+        List<JobSummary> saved = new ArrayList<>();
+        List<String> savedWhileRunning = new ArrayList<>();
+        registry.register("Peek", params -> job -> savedWhileRunning.add(
+                saved.isEmpty() ? "nothing saved" : saved.get(saved.size() - 1).currentStep()));
+        WorkflowEngine engine = new WorkflowEngine(
+                TestWorkflows.of(step("a", "Peek"), step("b", "Peek")), registry, errorDir,
+                TickingClock.oneSecondTicks(), job -> saved.add(JobSummary.of(job)));
+
+        engine.run(newJob("j30"));
+
+        assertEquals("what a restart would find while each step runs",
+                List.of("a", "b"), savedWhileRunning);
+        for (JobSummary summary : saved) {
+            assertThat(summary.steps()).extracting(StepRecord::name)
+                    .as("a finished step is never saved as the current one")
+                    .doesNotContain(summary.currentStep());
+        }
+        assertEquals(JobState.COMPLETE, saved.get(saved.size() - 1).state());
     }
 
     @Test
