@@ -855,7 +855,10 @@ inside it.
     `retryRunsFromTheFailedStepAndRecordsIt`, `doubleSubmitRetryDoesNotRunTwice`
   - `retryMovesTheInputBackFromTheErrorFolder`, `retryWithTheInputGoneIsRefused`
 - Device thread — `WorkflowContextListenerTest`: `failedJobIsRetriedThroughTheApiOnTheDeviceThread`,
-  `reprintRunsThroughTheReprintWorkflowOnTheDeviceThread`
+  `reprintRunsThroughTheReprintWorkflowOnTheDeviceThread`,
+  `retryFromAStepThatCannotRunAgainIs409AndLeavesTheErrorFolder`; `InputDevicesTest`:
+  `retryFromAStepThatCannotRunAgainIsRefusedBeforeItIsQueued`,
+  `aRetryRunsItsDoneCallbackOnceTheJobHasFinished`
 - Workflow — `ReprintWorkflowTest`: `reprintedPdfHasReprintMarkerOnEveryPage`,
   `reprintedAfpHasReprintTleAndMarkOnEveryPage`
 - Unit — `MarkReprintStepTest`, `WriteOutputStepTest.rerunReplacesAnEarlierRunsPartialOutput`

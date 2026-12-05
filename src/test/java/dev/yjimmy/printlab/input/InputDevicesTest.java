@@ -12,6 +12,7 @@ import dev.yjimmy.printlab.testsupport.TestWorkflows;
 import dev.yjimmy.printlab.testsupport.TickingClock;
 import dev.yjimmy.printlab.workflow.Job;
 import dev.yjimmy.printlab.workflow.JobState;
+import dev.yjimmy.printlab.workflow.Step;
 import dev.yjimmy.printlab.workflow.StepRegistry;
 import dev.yjimmy.printlab.workflow.WorkflowDefinition;
 import dev.yjimmy.printlab.workflow.WorkflowEngine;
@@ -385,6 +386,58 @@ public class InputDevicesTest {
         }
         assertThat(thread.getState()).as(thread.getName() + " state")
                 .isIn(Thread.State.TIMED_WAITING, Thread.State.TERMINATED);
+    }
+
+    /** A device whose workflow is a resumable step "again", then a step "once" that isn't. */
+    private InputDevice retryDevice() throws Exception {
+        InputDevice pdf = device("pdf-statements", "*.pdf", "statements");
+        StepRegistry registry = new StepRegistry();
+        registry.register("Again", params -> new Step() {
+            @Override
+            public void execute(Job job) {
+            }
+
+            @Override
+            public boolean resumable() {
+                return true;
+            }
+        });
+        registry.register("Once", params -> job -> { });
+        devices = new InputDevices(List.of(pdf), file -> TestWorkflows.of(
+                TestWorkflows.step("again", "Again"), TestWorkflows.step("once", "Once")),
+                registry, root.resolve("work"), root.resolve("error"),
+                TickingClock.oneSecondTicks(), done::add, Duration.ofMillis(10),
+                Duration.ofMillis(100));
+        return pdf;
+    }
+
+    @Test
+    public void aRetryRunsItsDoneCallbackOnceTheJobHasFinished() throws Exception {
+        retryDevice();
+        Job job = job();
+        BlockingQueue<JobState> stateWhenDone = new LinkedBlockingQueue<>();
+
+        devices.retry(job, "pdf-statements", "again", () -> stateWhenDone.add(job.state()));
+
+        assertEquals("the job's state when its retry was done", JobState.COMPLETE,
+                stateWhenDone.poll(WAIT_SECONDS, TimeUnit.SECONDS));
+    }
+
+    @Test
+    public void retryFromAStepThatCannotRunAgainIsRefusedBeforeItIsQueued() throws Exception {
+        retryDevice();
+        Job job = job();
+        CountDownLatch finished = new CountDownLatch(1);
+
+        assertThrows(IllegalStateException.class, () -> devices.checkRetry("pdf-statements", "once"));
+        IllegalStateException e = assertThrows(IllegalStateException.class,
+                () -> devices.retry(job, "pdf-statements", "once", finished::countDown));
+
+        assertThat(e).hasMessageContaining("step 'once' cannot be run again on its own");
+        devices.checkRetry("pdf-statements", "again");
+        devices.close(Duration.ofSeconds(WAIT_SECONDS));
+        assertEquals("retries run", 1, finished.getCount());
+        assertThat(done).as("jobs run").isEmpty();
     }
 
     /** A job that is not running: nothing is queued for it in these tests. */

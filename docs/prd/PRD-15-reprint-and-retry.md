@@ -145,8 +145,11 @@ As built. Names that differ from the first draft of this plan are noted.
     `retryWithTheInputGoneIsRefused`, `retryFromAStepThatCannotRunAgainIsRefusedAndMovesNothing`
   - not yet: a reprint double-submit test (plan PR 17)
 - Device thread: `WorkflowContextListenerTest.failedJobIsRetriedThroughTheApiOnTheDeviceThread`,
-  `reprintRunsThroughTheReprintWorkflowOnTheDeviceThread`, `reprintIsUnavailableWithoutAReprintWorkflow`
-- `InputDevicesTest.retryOnAnUnknownDeviceIsRefusedBeforeAnythingRuns`
+  `reprintRunsThroughTheReprintWorkflowOnTheDeviceThread`, `reprintIsUnavailableWithoutAReprintWorkflow`,
+  `retryFromAStepThatCannotRunAgainIs409AndLeavesTheErrorFolder`
+- `InputDevicesTest.retryOnAnUnknownDeviceIsRefusedBeforeAnythingRuns`,
+  `retryFromAStepThatCannotRunAgainIsRefusedBeforeItIsQueued`,
+  `aRetryRunsItsDoneCallbackOnceTheJobHasFinished`
 - `WriteOutputStepTest.rerunReplacesAnEarlierRunsPartialOutput`
 - Workflow: `ReprintWorkflowTest.reprintedPdfHasReprintMarkerOnEveryPage`,
   `ReprintWorkflowTest.reprintedAfpHasReprintTleAndMarkOnEveryPage`

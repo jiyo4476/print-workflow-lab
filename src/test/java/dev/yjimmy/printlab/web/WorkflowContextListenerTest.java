@@ -129,6 +129,47 @@ public class WorkflowContextListenerTest {
     }
 
     @Test
+    public void retryFromAStepThatCannotRunAgainIs409AndLeavesTheErrorFolder() throws Exception {
+        Path home = folder.newFolder("home").toPath();
+        writeDevices(home, "*.txt");
+        Files.writeString(home.resolve("workflows").resolve("ok.yaml"), """
+                name: ok
+                description: A step a retry can't start at
+                phases:
+                  prepare:
+                    - name: rename
+                      type: MapProperties
+                      params:
+                        rename: { a: b }
+                """);
+        Database db = TestDatabases.fresh();
+        Path errorFolder = Files.createDirectories(home.resolve("error").resolve("failed1"));
+        Files.writeString(errorFolder.resolve("statement.txt"), "x");
+        Files.writeString(errorFolder.resolve("error.txt"), "boom");
+        Path workDir = home.resolve("work").resolve("failed1");
+        new JdbcJobStore(db, Clock.systemUTC()).save(Job.restore("failed1",
+                workDir.resolve("statement.txt"), workDir,
+                Map.of("inputFileName", "statement.txt", "inputDevice", "statements"), List.of(),
+                List.of(), JobState.ERROR, Phase.PREPARE, "rename", "boom"));
+        WorkflowContextListener listener = new WorkflowContextListener(Map.of(
+                "PRINTLAB_HOME", home.toString(),
+                "PRINTLAB_DB_URL", db.url(),
+                "PRINTLAB_DB_USER", "sa")::get, job -> { });
+        server = new TomcatTestServer(folder.getRoot().toPath())
+                .listener(listener)
+                .servlet("jobs", new JobsServlet(), "/api/jobs/*")
+                .start();
+
+        var response = post("/api/jobs/failed1/retry", "");
+
+        assertThat(response.statusCode()).isEqualTo(409);
+        assertThat(response.body()).contains("step 'rename' cannot be run again on its own");
+        assertThat(errorFolder.resolve("statement.txt")).as("input still in error/").exists();
+        assertThat(errorFolder.resolve("error.txt")).as("error folder kept").exists();
+        assertThat(workDir.resolve("statement.txt")).doesNotExist();
+    }
+
+    @Test
     public void reprintRunsThroughTheReprintWorkflowOnTheDeviceThread() throws Exception {
         Path home = folder.newFolder("home").toPath();
         writeDevices(home, "*.txt");
