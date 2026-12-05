@@ -4,6 +4,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertTrue;
 
+import dev.yjimmy.printlab.testsupport.Symlinks;
 import java.io.IOException;
 import java.nio.file.FileSystemException;
 import java.nio.file.Files;
@@ -244,6 +245,41 @@ public class HotFolderWatcherTest {
         watcher.scan();
         assertEquals("reported again after it was removed and dropped again", 2,
                 watcher.unmatchedReports());
+    }
+
+    @Test
+    public void symlinkedInputIsLeftInTheFolderAndLoggedOnce() throws Exception {
+        Files.createDirectories(hotFolder);
+        Path elsewhere = Files.writeString(tmp.getRoot().toPath().resolve("elsewhere.pdf"), "x");
+        Path link = Symlinks.createOrSkip(hotFolder.resolve("run.pdf"), elsewhere);
+        HotFolderWatcher watcher = watcher(this::claim);
+
+        watcher.scan();
+        watcher.scan();
+        watcher.handle(List.of(event(StandardWatchEventKinds.ENTRY_CREATE, Path.of("run.pdf"))));
+
+        assertThat(picked).as("a link is never handed off").isEmpty();
+        assertTrue("link left in the hot folder", Files.isSymbolicLink(link));
+        assertEquals("refused once while it stays", 1, watcher.refusedReports());
+        assertThat(watcher.failing()).as("not retried as a failed claim").isEmpty();
+    }
+
+    @Test
+    public void inputWhoseTicketIsASymlinkIsLeftWithItsTicket() throws Exception {
+        Files.createDirectories(hotFolder);
+        Path secret = Files.writeString(tmp.getRoot().toPath().resolve("secret.env"), "A=1");
+        Path ticket = Symlinks.createOrSkip(hotFolder.resolve("run.pdf.jobprops"), secret);
+        Path file = Files.writeString(hotFolder.resolve("run.pdf"), "x");
+        Files.writeString(hotFolder.resolve("plain.pdf"), "y");
+        HotFolderWatcher watcher = watcher(this::claim);
+
+        watcher.scan();
+        watcher.scan();
+
+        assertThat(picked).as("only the input with a plain ticket (none)").containsExactly("plain.pdf");
+        assertTrue("input left", Files.exists(file));
+        assertTrue("ticket link left", Files.isSymbolicLink(ticket));
+        assertEquals("refused once while it stays", 1, watcher.refusedReports());
     }
 
     private static <T> WatchEvent<T> event(WatchEvent.Kind<T> kind, T context) {

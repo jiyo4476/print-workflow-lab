@@ -11,6 +11,12 @@
 # dropped in and inspected from the host, and retry and reprint still find a job's files after
 # the container is recreated.
 #
+# The app runs as uid:gid 1000:1000, not root, so on a Linux host those folders must be writable
+# by it. If they don't exist yet, Docker makes them as root: create them first (`mkdir -p
+# hotfolder work output error`), as the user who owns the checkout. If that user isn't 1000, set
+# PRINTLAB_UID and PRINTLAB_GID to `id -u` and `id -g`. Docker Desktop (Windows, macOS) needs none
+# of this.
+#
 # This is a demo, not a production setup: the database password is a fixed default.
 
 name: printlab
@@ -33,6 +39,7 @@ services:
   app:
     build: .
     image: ${PRINTLAB_IMAGE:-printlab:local}
+    user: "${PRINTLAB_UID:-1000}:${PRINTLAB_GID:-1000}"
     depends_on:
       db:
         condition: service_healthy

@@ -57,6 +57,12 @@ with the review fixes, GitHub #17; this PR adds the multi-device ones.)
 - **FR-7** A device whose watcher fails (its folder deleted, unreadable or not creatable) is
   restarted after the rescan interval, not left stopped. A file claimed while the app is
   stopping goes back to its folder, so nothing is stranded in `work/`.
+- **FR-8** Only plain files are picked up
+  ([Q-22](../OPEN_QUESTIONS.md#q-22--links-and-special-files-in-hot-folders)). An input that is a
+  symbolic link (or a junction, a device, a pipe), or whose ticket is one, is left in the folder
+  and logged once while it stays; nothing is followed. `JobIntake` checks again (before the move
+  and on what reached the work folder), and `SetJobPropsFromTextFile` opens its ticket without
+  following a link and fails the job if it is one.
 
 **Non-functional**
 - **NFR-1** Watcher tests wait with a timeout and never use fixed sleeps.
@@ -94,6 +100,12 @@ case-insensitively on Windows); nested folders are allowed because watching isn'
 - Integration — `InputDevicesTest`: `pdfAndAfpDroppedInTheirFoldersRunTheirWorkflows`,
   `jobRecordsItsInputDevice`, `jobTicketTravelsWithItsInputOnAnyDevice`,
   `badWorkflowFailsAtStartupNamingTheDevice`, `devicesSharingAFolderFailAtStartup`
+- Unit — links (FR-8; skipped where the process can't make a symlink, such as Windows without
+  Developer Mode, run on Linux in CI): `HotFolderWatcherTest.symlinkedInputIsLeftInTheFolderAndLoggedOnce`,
+  `inputWhoseTicketIsASymlinkIsLeftWithItsTicket`,
+  `JobIntakeTest.symlinkedInputIsRefusedAndLeftInTheHotFolder`,
+  `symlinkedTicketIsRefusedAndBothFilesStay`,
+  `SetJobPropsFromTextFileStepTest.ticketThatIsASymlinkFailsTheJobWithoutReadingIt`
 
 ## Risks and open questions
 

@@ -31,6 +31,12 @@ base="http://$host:$port"
 
 PRINTLAB_DATA="$(mktemp -d "${TMPDIR:-/tmp}/printlab-smoke.XXXXXX")"
 export PRINTLAB_DATA
+# Made here: Docker would make missing bind-mount folders as root, and the app runs as uid 1000
+# (the Dockerfile), not root. The Jenkins user is uid 1000 too; for anyone else these throwaway
+# folders are opened to all.
+mkdir -p "$PRINTLAB_DATA/hotfolder" "$PRINTLAB_DATA/work" "$PRINTLAB_DATA/output" \
+    "$PRINTLAB_DATA/error"
+[ "$(id -u)" = 1000 ] || chmod 0777 "$PRINTLAB_DATA" "$PRINTLAB_DATA"/*
 compose() { docker compose -p "$project" "$@"; }
 # A command in the app container. MSYS_NO_PATHCONV stops Git Bash on Windows from rewriting the
 # container paths (/data/...) as Windows paths; elsewhere it does nothing.
@@ -43,7 +49,8 @@ finish() {
         compose logs --no-color --tail 100 app || true
     fi
     compose down -v --remove-orphans >/dev/null 2>&1 || true
-    # The container writes as root, so the folders may need the container to remove them.
+    # The container writes as uid 1000; for any other user the folders may need a container to
+    # remove them.
     rm -rf "$PRINTLAB_DATA" 2>/dev/null \
         || docker run --rm -v "$PRINTLAB_DATA:/d" alpine:3 rm -rf /d/hotfolder /d/work /d/output /d/error
     rm -rf "$PRINTLAB_DATA" 2>/dev/null || true

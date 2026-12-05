@@ -2,11 +2,15 @@ package dev.yjimmy.printlab.steps;
 
 import dev.yjimmy.printlab.workflow.Job;
 import dev.yjimmy.printlab.workflow.Step;
+import java.io.BufferedReader;
 import java.io.IOException;
+import java.io.InputStreamReader;
 import java.nio.charset.CharacterCodingException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
+import java.nio.file.LinkOption;
 import java.nio.file.Path;
+import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -98,7 +102,7 @@ public final class SetJobPropsFromTextFileStep implements Step {
     public void execute(Job job) throws IOException {
         String name = fileName != null ? fileName : job.inputFile().getFileName() + EXTENSION;
         Path file = job.workDir().resolve(name);
-        if (!Files.isRegularFile(file)) {
+        if (!Files.exists(file, LinkOption.NOFOLLOW_LINKS)) {
             if (required) {
                 throw new IllegalStateException("No job properties file '" + name + "' in "
                         + job.workDir() + "; put it in the hot folder before the input file");
@@ -106,9 +110,15 @@ public final class SetJobPropsFromTextFileStep implements Step {
             log.info("{} has no job properties file '{}'", job.id(), name);
             return;
         }
+        // Intake refuses links already; this is the second line, for a ticket put in the work
+        // folder some other way. A link would let the ticket be any file the app can read.
+        if (!Files.isRegularFile(file, LinkOption.NOFOLLOW_LINKS)) {
+            throw new IllegalStateException(name + " is a symbolic link or other special file,"
+                    + " not a plain file; links are never followed");
+        }
         List<String> lines;
         try {
-            lines = Files.readAllLines(file, StandardCharsets.UTF_8);
+            lines = readLines(file);
         } catch (CharacterCodingException e) {
             throw new IllegalStateException(name + " isn't UTF-8 text; save it as UTF-8", e);
         }
@@ -121,6 +131,22 @@ public final class SetJobPropsFromTextFileStep implements Step {
         }
         job.properties().putAll(read);
         log.info("{} set {} job properties from {}", job.id(), read.size(), name);
+    }
+
+    /**
+     * The file's UTF-8 lines, opened without following a link (O_NOFOLLOW where the platform has
+     * it), so a link swapped in after the check above is refused too.
+     */
+    private static List<String> readLines(Path file) throws IOException {
+        List<String> lines = new ArrayList<>();
+        try (BufferedReader reader = new BufferedReader(new InputStreamReader(
+                Files.newInputStream(file, LinkOption.NOFOLLOW_LINKS),
+                StandardCharsets.UTF_8.newDecoder()))) {
+            for (String line = reader.readLine(); line != null; line = reader.readLine()) {
+                lines.add(line);
+            }
+        }
+        return lines;
     }
 
     /** The longest name and value the database keeps whole. */

@@ -5,6 +5,7 @@ import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertThrows;
 import static org.junit.Assume.assumeTrue;
 
+import dev.yjimmy.printlab.testsupport.Symlinks;
 import dev.yjimmy.printlab.testsupport.TestJobs;
 import dev.yjimmy.printlab.workflow.Job;
 import java.io.File;
@@ -168,6 +169,19 @@ public class SetJobPropsFromTextFileStepTest {
         assertThat(assertThrows(IllegalArgumentException.class,
                 () -> new SetJobPropsFromTextFileStep(Map.of("required", "yes"))).getMessage())
                 .contains("'required' must be true or false");
+    }
+
+    @Test
+    public void ticketThatIsASymlinkFailsTheJobWithoutReadingIt() throws Exception {
+        Path secret = Files.writeString(tmp.getRoot().toPath().resolve("secret.env"),
+                "DB_PASSWORD=hunter2");
+        Symlinks.createOrSkip(job.workDir().resolve("run.pdf.jobprops"), secret);
+
+        IllegalStateException e = assertThrows(IllegalStateException.class,
+                () -> new SetJobPropsFromTextFileStep(Map.of()).execute(job));
+
+        assertThat(e.getMessage()).contains("run.pdf.jobprops", "link").doesNotContain("hunter2");
+        assertThat(job.properties()).doesNotContainKey("DB_PASSWORD");
     }
 
     private void ticket(String name, String... lines) throws Exception {

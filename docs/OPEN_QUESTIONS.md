@@ -38,6 +38,7 @@ are suggestions, not decisions: the PR that answers the question makes the call.
 | [Q-19](#q-19--where-in-the-workflow-does-addbarcode-run) | [PRD-12](prd/PRD-12-barcode-step.md) | Where in the workflow does `AddBarcode` run? | `print` phase, before `write-output` | **Decided:** `print`, before `write-output` |
 | [Q-20](#q-20--what-does-sequence-mean) | [PRD-12](prd/PRD-12-barcode-step.md) | What does `${sequence}` mean? | Mailing order, renumbered after presort | **Decided:** mailing order |
 | [Q-21](#q-21--what-units-do-the-barcode-position-and-size-use) | [PRD-12](prd/PRD-12-barcode-step.md) | What units do the barcode position and size use? | Points, from the top-left | **Decided:** points |
+| [Q-22](#q-22--links-and-special-files-in-hot-folders) | [PRD-06](prd/PRD-06-multiple-input-devices.md), [PRD-18](prd/PRD-18-docker-demo-and-polish.md) | What happens to a symbolic link in a hot folder, and who does the container run as? | Refuse links; run as non-root | **Answered:** refused at intake and in the ticket step; image runs as uid 1000 |
 
 ## PRD-02 — Routing rules and exception queue
 
@@ -471,3 +472,43 @@ side, how does the Jenkins container reach a Docker daemon? This is what Testcon
   only the `Jenkinsfile` and `docs/CI.md`, and sets `TESTCONTAINERS_HOST_OVERRIDE=docker` for
   Testcontainers.
 - **Status:** Decided (2026-11-18) · **PR:** plan PR 19
+
+## Security review (December 2026)
+
+Questions raised by the end-to-end security review of `main` at `f452c2f` and settled in the
+branch that fixes its findings.
+
+### Q-22 — Links and special files in hot folders
+
+**Question:** a hot folder is where less trusted systems drop files. What happens to an input or
+a `.jobprops` ticket that is a symbolic link? The review linked a ticket to `/proc/1/environ` in
+the Compose stack: the job completed, and `GET /api/jobs` showed the container's environment,
+the database password included, as job properties. A link to a file that isn't `name=value`
+leaked its first line through the error message instead.
+
+| Option | Pros | Cons |
+|---|---|---|
+| **A. Follow links, but check the target is inside the work folder (`toRealPath`)** | Allows a link that points at another file in the same folder. | No real use for one; a check on the real path is easy to get wrong (it races with the link changing). |
+| **B. Refuse anything that isn't a plain file, judged without following links** | Simple; nothing outside the folder is ever read. Matches how an unmatched file is treated: left alone, logged once. | A site that links files into a hot folder must copy them instead. |
+
+**Recommendation:** B, and run the image as non-root, so a link that gets through anyway reads
+less.
+
+- **Answer:** B.
+  - `HotFolderWatcher` reads each entry's attributes with `NOFOLLOW_LINKS`. A link (or a
+    junction, a device, a pipe) is never handed off: it stays in the folder and is logged once
+    while it stays, like an unmatched file. So is an input whose ticket is a link, which waits
+    with its ticket rather than going without it (the link would otherwise wait for the next
+    input of that name).
+  - `JobIntake.claim` refuses a link as input or ticket before moving anything, and checks again
+    what arrived in the work folder, so swapping a file for a link between the check and the
+    move doesn't get through.
+  - `SetJobPropsFromTextFile` opens the ticket with `NOFOLLOW_LINKS` (`O_NOFOLLOW` on Linux) and
+    fails the job if it is a link, for a ticket put in the work folder some other way.
+  - The image runs as `printlab`, uid and gid 1000 (the base image's `ubuntu` user, renamed). On
+    a Linux host the bind-mounted folders must be writable by that uid: create them first, or
+    set `PRINTLAB_UID`/`PRINTLAB_GID` for Compose's `user:`. The smoke test creates them.
+  - Hard links are not refused: a hard link is the file itself, it can't cross file systems (so
+    not to `/proc`), and Linux's `protected_hardlinks` stops a user linking a file they don't
+    own. Windows has no portable way to tell one apart.
+- **Status:** Answered (2026-12-05) · **PR:** security-review fixes (plan PRs 6, 18)

@@ -61,6 +61,9 @@ addresses in the exceptions queue. Its output is in `output/<jobId>/` in the rep
 
 - **Port 8080 taken?** Put `PRINTLAB_PORT=8095` (or any free port) in a `.env` file, as in
   `.env.example`.
+- **On Linux:** the app runs as uid 1000, not root, so run `mkdir -p hotfolder work output
+  error` before the first `docker compose up` (Docker would create them as root). If your uid
+  isn't 1000, set `PRINTLAB_UID` and `PRINTLAB_GID` in `.env` too.
 - **What runs:** Tomcat 10.1 with the WAR, and PostgreSQL 17. The app watches the three input
   devices in `config/input-devices.yaml`. It reads `config/` and `workflows/` from the
   repository, so to change them, edit them and run `docker compose restart app`.

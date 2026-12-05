@@ -43,8 +43,20 @@ COPY --chmod=755 docker/printlab /usr/local/bin/printlab
 # large files"). CATALINA_OPTS applies to Tomcat only, not to `printlab`.
 ENV PRINTLAB_HOME=/data \
     CATALINA_OPTS="-XX:MaxRAMPercentage=75"
-RUN mkdir -p /data/hotfolder/pdf /data/hotfolder/afp /data/hotfolder/afp-legacy \
-        /data/work /data/output /data/error
+
+# Tomcat and `printlab` run as `printlab` (uid and gid 1000), not root: a file in a hot folder is
+# never trusted, and the app refuses links there anyway (PRD-18). The base image's `ubuntu` user
+# already has 1000, the usual owner of a Linux user's checkout and of the Jenkins workspace, so
+# it is renamed rather than a second user added, and loses that user's extra groups (sudo, adm,
+# ...). Tomcat's logs/, temp/ and work/ are already writable by anyone; the app itself
+# (webapps/ROOT) stays read-only, owned by root.
+RUN usermod -l printlab -d /home/printlab -m -G "" ubuntu \
+    && groupmod -n printlab ubuntu \
+    && mkdir -p /data/hotfolder/pdf /data/hotfolder/afp /data/hotfolder/afp-legacy \
+        /data/work /data/output /data/error \
+    && chown -R printlab:printlab /data
+
+USER printlab
 
 EXPOSE 8080
 HEALTHCHECK --interval=10s --timeout=3s --start-period=30s --retries=3 \

@@ -140,7 +140,11 @@ report's line total rounded *down* to two decimals, in its own commit.
   `run <workflow> [glob]` is a single `default` device on `hotfolder/`.
 - **`input/HotFolderWatcher`** hands off a file only once its size (and its ticket's) stops
   changing, never hands off `*.jobprops` tickets, and logs a non-matching file once while it
-  stays. Its handler must **claim** the file (move it out of the folder) before returning;
+  stays. Only plain files go (attributes read with `NOFOLLOW_LINKS`): a symbolic link, junction
+  or other special file, or an input whose ticket is one, is left and logged once (Q-22);
+  `JobIntake.claim` refuses them too, and `SetJobPropsFromTextFile` opens its ticket without
+  following a link. Tests that need a symlink use `testsupport/Symlinks.createOrSkip`, which
+  skips on Windows without the privilege. Its handler must **claim** the file (move it out of the folder) before returning;
   `JobIntake.claim` moves its `<input>.jobprops` ticket (name matched ignoring case) first and then the input into
   `work/<jobId>/`; if either move fails, both stay put. Because anything
   still in the folder is unclaimed, the watcher can safely rescan: at once on `OVERFLOW`, and every 5 s so a file whose claim failed (locked on
@@ -268,7 +272,8 @@ report's line total rounded *down* to two decimals, in its own commit.
   `WriteOutput.outputDir`), `RecordingStep` (records calls, can throw on the Nth call),
   `TickingClock` (deterministic clock, +1 s per read), `AfpBytes` (builds AFP fields, TLEs and
   triplets as bytes), `PdfBytes` (builds a PDF from object text, with the xref offsets worked
-  out), `ClassicPdf` (a seeded statement PDF, same bytes every time). Always give the engine an `errorDir` under
+  out), `ClassicPdf` (a seeded statement PDF, same bytes every time), `Symlinks` (makes a symlink or
+  skips the test where the process can't). Always give the engine an `errorDir` under
   the temp folder.
   `web/TomcatTestServer` is embedded Tomcat on a random port for HTTP-level servlet tests.
   Fixtures go in `src/test/resources/fixtures/` and are loaded from the classpath. Update golden

@@ -80,6 +80,10 @@ to present and easy to check.
 - **NFR-3** Every base image has an `arm64` variant, so PRD-20 can build the same Dockerfile for
   the k3s server. Structure the build stage so it can run on the build machine's platform
   (`FROM --platform=$BUILDPLATFORM`).
+- **NFR-4** The app runs as `printlab` (uid and gid 1000), not root
+  ([Q-22](../OPEN_QUESTIONS.md#q-22--links-and-special-files-in-hot-folders)). Compose sets
+  `user: ${PRINTLAB_UID:-1000}:${PRINTLAB_GID:-1000}` for Linux hosts whose user isn't 1000, and
+  the smoke test makes the data folders itself so Docker doesn't make them as root.
 
 ## Design notes
 
@@ -146,6 +150,10 @@ Decisions for this PR are tracked in [`docs/OPEN_QUESTIONS.md`](../OPEN_QUESTION
 
 - **Decided (Q-09):** port 8080 is often taken on developer machines (it was during the
   scaffold's manual check), so the host port is `${PRINTLAB_PORT:-8080}` (FR-7).
+- **Decided (Q-22):** a security review found that a job ticket that was a symbolic link (to
+  `/proc/1/environ`) put the container's environment, the database password included, into the
+  job's properties on the API, read by Tomcat running as root. Intake now refuses links, the
+  ticket step opens its file without following one, and the image runs as uid 1000 (NFR-4).
 
 ## Definition of done
 
