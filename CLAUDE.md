@@ -196,7 +196,8 @@ report's line total rounded *down* to two decimals, in its own commit.
   ordinary objects, any other keyword is an operator (not checked against `ContentOperators`,
   Annex A's 73). An inline image is one `BI` operation whose operand is a `PdfStream`; its data
   ends by `/L`, else the size its parameters give when unfiltered, else (or when that size
-  doesn't end at `EI`) a scan for an `EI` followed by content. Operands are capped (1,000 per
+  doesn't end at `EI`) a scan for an `EI` followed by content (32 bytes with no control bytes
+  and a token that lexes within them, so the scan stays linear). Operands are capped (1,000 per
   operator, 100,000 items per array); operators print with `#xx` escapes (`PdfLexer.printable`). PDFBox's `PDFStreamParser` is the oracle for operators but not inline
   images (3.0.3 loses what follows them).
   `GraphicsState` tracks the CTM (`q`/`Q` stack, `cm`), the text state and the text matrices;

@@ -95,7 +95,9 @@ metadata (PRD-10) are more reliable than reading text off the page.
   (`G`, `RGB`, `CMYK`, an `I` indexed array) or 1 for `/IM true`; otherwise, or when no `EI`
   follows the data at that size, the first `EI` with white space before it, white space, a
   delimiter or the end after it, then no control bytes but white space in the next 32 bytes
-  (bytes past 0x7F are allowed: WinAnsi strings are written raw) and a token that lexes. For a
+  (bytes past 0x7F are allowed: WinAnsi strings are written raw) and a token that lexes within
+  those 32 bytes (one cut off by them, such as a long string, counts; lexing to the end of the
+  content made the scan quadratic on many `EI (` candidates). For a
   known size, CR LF after `ID` is accepted as the separator. A named color space (from the page
   resources) falls back to the scan; 9b can look it up.
 - **Limits.** At most 1,000 operands per operator and 100,000 items in an array or dictionary
@@ -186,6 +188,7 @@ metadata (PRD-10) are more reliable than reading text off the page.
 - Unit — `ContentStreamParserTest` (9a): `operandsAttachToFollowingOperator`,
   `tjArrayWithKerningNumbers`, `inlineImageContainingEiBytesIsSkipped`,
   `inlineImageLengthIsUsedWhenGiven`, `filteredInlineImageEndsAtTheEiFollowedByContent`,
+  `manyEiCandidatesFailInLinearTime`, `eiFollowedByALongStringEndsTheImage`,
   `imageParametersGiveTheDataSize`, `malformedInlineImagesFailWithTheirOffset`,
   `malformedContentFailsWithItsOffset`
 - Differential — `ContentStreamVsPdfBoxTest` (9a): `generatedStatementsParseAsPdfBoxParsesThem`;
