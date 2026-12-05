@@ -168,11 +168,14 @@ pipeline {
                 PRINTLAB_TEST_POSTGRES_USER = 'postgres'
             }
             steps {
-                // The same repository tests the H2 build runs, now against real PostgreSQL. Each
-                // test gets its own schema, which the JVM drops when the tests finish.
+                // Every store and web test (the ones that use TestDatabases, and the rest of those
+                // packages, which are quick), now against real PostgreSQL. A whole package, not a
+                // list of classes, so a new database test can't be left out. Each test gets its
+                // own schema, which the JVM drops when the tests finish; requirePostgres makes a
+                // missing URL fail instead of quietly running on H2.
                 sh '''
                     export PRINTLAB_TEST_POSTGRES_PASSWORD="$(cat .pg-password)"
-                    ./mvnw -B -Dmaven.repo.local="$MAVEN_USER_HOME/repository"                         -Dtest='MigrationTest,JobRepositoryTest,DocumentRepositoryTest,JdbcJobStoreTest,PersistentWorkflowTest'                         -DfailIfNoTests=false test
+                    ./mvnw -B -Dmaven.repo.local="$MAVEN_USER_HOME/repository"                         -Dtest='dev.yjimmy.printlab.store.**.*Test,dev.yjimmy.printlab.web.**.*Test'                         -Dprintlab.test.requirePostgres=true test
                 '''
             }
         }

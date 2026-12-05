@@ -34,7 +34,7 @@ npx mocha --grep marionetteIsVersion4           # one dashboard test; passing a 
 ```
 
 CI is Jenkins only (`Jenkinsfile`, setup in `docs/CI.md`): it runs `./mvnw -B verify`, the
-repository tests on PostgreSQL and `npm ci --ignore-scripts && npm test`, and deploys `main`.
+`store` and `web` tests on PostgreSQL and `npm ci --ignore-scripts && npm test`, and deploys `main`.
 All must be green. Don't add GitHub Actions workflows (Q-10).
 
 **Coverage gate:** `coverage.line.minimum` in `pom.xml` (JaCoCo; `testdata/` and `App` are
