@@ -56,6 +56,21 @@ public class JobRepositoryTest {
     }
 
     @Test
+    public void propertiesComeBackInTheOrderTheyWereSaved() throws Exception {
+        Map<String, String> props = new java.util.LinkedHashMap<>();
+        props.put("inputFileName", "run.pdf");
+        props.put("documentCount", "3");
+        props.put("customer", "ACME");
+        try (Connection c = db.connect()) {
+            save(c, new JobSummary("j1", JobState.COMPLETE, Phase.COMPLETE, null, null, props, 0,
+                    List.of()), at(1));
+
+            assertThat(jobs.find(c, "j1").orElseThrow().summary().properties().keySet())
+                    .containsExactly("inputFileName", "documentCount", "customer");
+        }
+    }
+
+    @Test
     public void updateStateAndCurrentStep() throws Exception {
         try (Connection c = db.connect()) {
             save(c, job("j1", JobState.PROCESSING), at(1));

@@ -60,6 +60,9 @@ Plain JDBC rather than an ORM is deliberate practice in SQL schema design and qu
   `indexError` (`too long: name (N characters)`), and the sample workflows route it to
   `exceptions`, so no statement is filed under a value the database cut short. The document
   keeps the whole value. AFP TLE values can't reach the limit (a triplet holds at most 254 bytes).
+- **FR-6a** Job and document properties come back in the order they were saved (`prop_order`,
+  added in V3), so `documents.csv` keeps its column order after a retry or reprint. Rows saved
+  before V3 come back by name.
 - **FR-7** A job completed before a restart is readable after it; a failed job is stored with its
   error and failing step.
 
