@@ -1,6 +1,10 @@
 package dev.yjimmy.printlab.workflow;
 
 import java.nio.channels.ClosedByInterruptException;
+import java.nio.file.AccessDeniedException;
+import java.nio.file.FileAlreadyExistsException;
+import java.nio.file.FileSystemException;
+import java.nio.file.NoSuchFileException;
 import static dev.yjimmy.printlab.testsupport.TestWorkflows.step;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.tuple;
@@ -212,6 +216,34 @@ public class WorkflowEngineTest {
         assertEquals("bad page", summary.errorMessage());
         assertThat(summary.steps()).extracting(StepRecord::outcome)
                 .containsExactly(StepOutcome.COMPLETED, StepOutcome.FAILED);
+    }
+
+    @Test
+    public void fileErrorThatIsOnlyAPathSaysWhatWentWrong() throws Exception {
+        registry.register("Blocked", params -> job -> {
+            throw new FileAlreadyExistsException("output");
+        });
+        registry.register("Denied", params -> job -> {
+            throw new AccessDeniedException("output");
+        });
+        registry.register("Missing", params -> job -> {
+            throw new NoSuchFileException("output");
+        });
+        registry.register("Locked", params -> job -> {
+            throw new FileSystemException("output", null, "it is in use");
+        });
+
+        assertEquals("already exists: output", errorFrom("j40", "Blocked"));
+        assertEquals("access denied: output", errorFrom("j41", "Denied"));
+        assertEquals("no such file or folder: output", errorFrom("j42", "Missing"));
+        assertEquals("a message with its own reason is kept",
+                "output: it is in use", errorFrom("j43", "Locked"));
+    }
+
+    private String errorFrom(String jobId, String type) throws Exception {
+        Job job = newJob(jobId);
+        run(job, TestWorkflows.of(step("write", type)));
+        return job.errorMessage();
     }
 
     @Test

@@ -3,6 +3,12 @@ package dev.yjimmy.printlab.workflow;
 import dev.yjimmy.printlab.workflow.rules.Condition;
 import dev.yjimmy.printlab.workflow.rules.RuleParser;
 import java.io.IOException;
+import java.nio.file.AccessDeniedException;
+import java.nio.file.DirectoryNotEmptyException;
+import java.nio.file.FileAlreadyExistsException;
+import java.nio.file.FileSystemException;
+import java.nio.file.NoSuchFileException;
+import java.nio.file.NotDirectoryException;
 import java.nio.file.Path;
 import java.time.Clock;
 import java.time.Instant;
@@ -254,10 +260,31 @@ public final class WorkflowEngine {
         }
     }
 
-    /** The exception's message, or its class name when it has none (a bare NPE, say). */
+    /**
+     * The exception's message, or its class name when it has none (a bare NPE, say). A file
+     * system exception without a reason has only the path as its message, which says nothing
+     * (and the dashboard hides server paths), so what went wrong is put first.
+     */
     private static String describe(Throwable e) {
         String message = e.getMessage();
-        return message == null || message.isBlank() ? e.getClass().getName() : message;
+        if (message == null || message.isBlank()) {
+            return e.getClass().getName();
+        }
+        if (e instanceof FileSystemException f && f.getReason() == null) {
+            return problem(f) + ": " + message;
+        }
+        return message;
+    }
+
+    private static String problem(FileSystemException e) {
+        return switch (e) {
+            case NoSuchFileException x -> "no such file or folder";
+            case FileAlreadyExistsException x -> "already exists";
+            case AccessDeniedException x -> "access denied";
+            case DirectoryNotEmptyException x -> "folder not empty";
+            case NotDirectoryException x -> "not a folder";
+            default -> e.getClass().getSimpleName();
+        };
     }
 
     /**
