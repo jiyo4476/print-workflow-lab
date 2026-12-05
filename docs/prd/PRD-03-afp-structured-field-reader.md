@@ -130,6 +130,9 @@ Decisions made while building this PR, beyond the requirements above:
   exactly once; a CGCSGID (X'01') triplet sets the code page for the triplets after it (by
   CPGID, or by CCSID, including UTF-8 and UTF-16). IS/3 requires that support. A CGCSGID on an
   enclosing Begin field, which would apply to the whole envelope, is not applied yet.
+- `dump-afp` prints a TLE's name and value quoted, with anything that isn't printable ASCII
+  escaped (`Ebcdic.quote`), and so does a `TleDecoder` error that names the TLE: file bytes
+  never reach the terminal or a job's error raw.
 - `dump-afp` shows each Begin field's 8-character name, and reports problems on `!!` lines
   instead of stopping: an End with no matching Begin, an End whose name differs from its Begin's
   (an End name starting `FFFF` matches any), a Begin never closed, an interrupted segment, a TLE

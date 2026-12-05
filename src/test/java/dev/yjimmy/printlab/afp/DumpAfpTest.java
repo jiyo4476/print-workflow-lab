@@ -250,7 +250,7 @@ public class DumpAfpTest {
                         AfpBytes.concat(AfpBytes.tleData("zip", "80202"), bytes(0x40, 0x02)))
                 .bytes();
 
-        assertThat(dump(afp).get(1)).endsWith("zip = \"80202\"");
+        assertThat(dump(afp).get(1)).endsWith("\"zip\" = \"80202\"");
     }
 
     @Test
@@ -273,9 +273,46 @@ public class DumpAfpTest {
                 .tle("name", "OK")
                 .bytes());
 
-        assertThat(lines.get(1)).contains("!! bad TLE: TLE 'zip' has no attribute value");
-        assertThat(lines.get(2)).endsWith("name = \"OK\"");
+        assertThat(lines.get(1)).contains("!! bad TLE: TLE \"zip\" has no attribute value");
+        assertThat(lines.get(2)).endsWith("\"name\" = \"OK\"");
         assertThat(lines).last().isEqualTo("2 fields, 1 problem");
+    }
+
+    @Test
+    public void controlCharactersInATleNameAreEscaped() {
+        List<String> lines = dump(AfpBytes.create().tle("ab\u001B[31mX", "v").bytes());
+
+        assertThat(lines.get(1)).endsWith("\"ab\\u001B[31mX\" = \"v\"").doesNotContain("\u001B");
+    }
+
+    @Test
+    public void controlCharactersInABadTlesNameAreEscaped() {
+        byte[] nameOnly = triplet(0x02, concat(bytes(0x0B, 0x00), Ebcdic.encode("a\u001Bb")));
+        List<String> lines = dump(AfpBytes.create().field(FieldType.TLE, nameOnly).bytes());
+
+        assertThat(lines.get(1)).contains("!! bad TLE: TLE \"a\\u001Bb\" has no attribute value")
+                .doesNotContain("\u001B");
+    }
+
+    @Test
+    public void malformedMpoIsReportedAndTheDumpContinues() {
+        List<String> lines = dump(AfpBytes.create()
+                .field(FieldType.MPO, bytes(0x00, 0x06, 0x04, 0x02, 0x84, 0x00))
+                .field(FieldType.MPO, bytes(0x00, 0x05, 0x03, 0x24, 0x02))
+                .field(FieldType.NOP)
+                .bytes());
+
+        assertThat(lines.get(1)).contains("!! bad MPO: ");
+        assertThat(lines.get(2)).contains("!! bad MPO: ");
+        assertThat(lines).last().isEqualTo("3 fields, 2 problems");
+    }
+
+    @Test
+    public void shortIpoIsReportedAndTheDumpContinues() {
+        List<String> lines = dump(AfpBytes.create().field(FieldType.IPO, bytes(0x40)).bytes());
+
+        assertThat(lines.get(1)).contains("!! bad IPO: ");
+        assertThat(lines).last().isEqualTo("1 fields, 1 problem");
     }
 
     @Test
@@ -288,7 +325,7 @@ public class DumpAfpTest {
 
     @Test
     public void unprintableTextIsEscaped() {
-        assertEquals("quote", "\"a\\\"b\\\\c\\u0007\"", AfpDump.quote("a\"b\\c\u0007"));
+        assertEquals("quote", "\"a\\\"b\\\\c\\u0007\"", Ebcdic.quote("a\"b\\c\u0007"));
     }
 
     @Test
@@ -302,7 +339,7 @@ public class DumpAfpTest {
 
     @Test
     public void nonAsciiTextIsEscaped() {
-        assertEquals("quote", "\"caf\\u00E9 \\u000A\"", AfpDump.quote("café \n"));
+        assertEquals("quote", "\"caf\\u00E9 \\u000A\"", Ebcdic.quote("café \n"));
     }
 
     @Test
@@ -340,7 +377,7 @@ public class DumpAfpTest {
 
         List<String> lines = out.toString().lines().toList();
         assertThat(lines.get(1)).endsWith("\"[G1]    \"");
-        assertThat(lines.get(2)).endsWith("k = \"[v]\"");
+        assertThat(lines.get(2)).endsWith("\"k\" = \"[v]\"");
     }
 
     @Test

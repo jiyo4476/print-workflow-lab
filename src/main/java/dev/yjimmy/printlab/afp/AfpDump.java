@@ -1,5 +1,7 @@
 package dev.yjimmy.printlab.afp;
 
+import static dev.yjimmy.printlab.afp.Ebcdic.quote;
+
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.UncheckedIOException;
@@ -182,7 +184,7 @@ public final class AfpDump {
         if (field.type() == FieldType.TLE) {
             try {
                 Tle tle = TleDecoder.decode(field, codePage);
-                return tle.name() + " = " + quote(tle.value());
+                return quote(tle.name()) + " = " + quote(tle.value());
             } catch (IllegalArgumentException e) {
                 return "!! bad TLE: " + e.getMessage();
             }
@@ -221,21 +223,6 @@ public final class AfpDump {
         }
         String name = Ebcdic.decode(data, 0, NAME_LENGTH, codePage);
         return name.chars().allMatch(c -> c >= 0x20 && c < 0x7F) ? quote(name) : "";
-    }
-
-    /** Quotes text and escapes anything that isn't printable ASCII, so the output stays plain. */
-    static String quote(String text) {
-        StringBuilder quoted = new StringBuilder("\"");
-        for (char c : text.toCharArray()) {
-            if (c == '"' || c == '\\') {
-                quoted.append('\\').append(c);
-            } else if (c >= 0x20 && c < 0x7F) {
-                quoted.append(c);
-            } else {
-                quoted.append(String.format(Locale.ROOT, "\\u%04X", (int) c));
-            }
-        }
-        return quoted.append('"').toString();
     }
 
     private static void line(Appendable out, String text) {

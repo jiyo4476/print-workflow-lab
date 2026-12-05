@@ -377,8 +377,8 @@ inline:
 Offset    Length  Field
 00000000      16  BDT  Begin Document  "STMTRUN "
 00000011      16    BNG  Begin Named Page Group  "G0000001"
-00000022      49      TLE  Tag Logical Element  accountNumber = "1234567890"
-00000054      32      TLE  Tag Logical Element  name = "AVERY NGUYEN"
+00000022      49      TLE  Tag Logical Element  "accountNumber" = "1234567890"
+00000054      32      TLE  Tag Logical Element  "name" = "AVERY NGUYEN"
 0000008E      16      BPG  Begin Page  "P0000001"
 ...
 17 fields, 0 problems
@@ -706,7 +706,8 @@ page:
   above it become wrappers: each document begins with its wrappers' Begin fields and their own
   TLEs, and ends with the matching Ends. The wrappers' TLEs are inherited as properties, and the
   document's own TLE wins when both name the same one. So `requiredProperties` can be met by
-  either. Anything else directly in a wrapper is kept for the documents of that wrapper only. A
+  either. Anything else directly in a wrapper is kept for the documents of that wrapper only,
+  except an IMM, which stays in effect for the documents after it, as it would anywhere. A
   page directly inside a wrapper, or a file not nested as deep as `groupLevel`, fails the job
   and says that `groupLevel` is why.
 
