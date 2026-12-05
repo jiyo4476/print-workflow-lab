@@ -133,7 +133,7 @@ public class SplitAfpStepTest {
         Document doc = split(afp, Map.of()).documents().get(0);
 
         assertEquals("name", "A", doc.property("name"));
-        assertEquals("indexError", "TLE 'name' repeated with another value",
+        assertEquals("indexError", "TLE \"name\" repeated with another value",
                 doc.property(IndexErrors.PROPERTY));
     }
 
@@ -538,6 +538,33 @@ public class SplitAfpStepTest {
 
         assertThat(e.getMessage()).startsWith("The TLE at offset 0x00000022 can't be decoded")
                 .contains("no attribute name");
+    }
+
+    @Test
+    public void controlCharactersInARepeatedTleNameAreEscapedInIndexError() throws Exception {
+        AfpBytes afp = AfpBytes.create().begin(FieldType.BDT, "RUN")
+                .begin(FieldType.BNG, "G1").tle("a\u001Bb", "1").tle("a\u001Bb", "2");
+        page(afp, "P1");
+        afp.end(FieldType.ENG).end(FieldType.EDT);
+
+        Document doc = split(afp, Map.of()).documents().get(0);
+
+        assertEquals("indexError", "TLE \"a\\u001Bb\" repeated with another value",
+                doc.property(IndexErrors.PROPERTY));
+    }
+
+    @Test
+    public void controlCharactersInAWrappersRepeatedTleNameAreEscapedInIndexError()
+            throws Exception {
+        AfpBytes afp = AfpBytes.create().begin(FieldType.BDT, "RUN")
+                .begin(FieldType.BNG, "HH1").tle("a\u001Bb", "1").tle("a\u001Bb", "2");
+        group(afp, "A1", 1, "accountNumber", "111");
+        afp.end(FieldType.ENG).end(FieldType.EDT);
+
+        Document doc = split(afp, Map.of("groupLevel", 2)).documents().get(0);
+
+        assertEquals("indexError", "TLE \"a\\u001Bb\" repeated with another value",
+                doc.property(IndexErrors.PROPERTY));
     }
 
     @Test

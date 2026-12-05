@@ -375,8 +375,8 @@ inline:
 Offset    Length  Field
 00000000      16  BDT  Begin Document  "STMTRUN "
 00000011      16    BNG  Begin Named Page Group  "G0000001"
-00000022      49      TLE  Tag Logical Element  accountNumber = "1234567890"
-00000054      32      TLE  Tag Logical Element  name = "AVERY NGUYEN"
+00000022      49      TLE  Tag Logical Element  "accountNumber" = "1234567890"
+00000054      32      TLE  Tag Logical Element  "name" = "AVERY NGUYEN"
 0000008E      16      BPG  Begin Page  "P0000001"
 ...
 17 fields, 0 problems

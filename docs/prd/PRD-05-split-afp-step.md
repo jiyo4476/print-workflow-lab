@@ -130,7 +130,8 @@ and PDF jobs alike.
   `name` TLE is missing. `indexError` values are appended with `; ` (`missing: name, zip`,
   `rename conflict: ACCT_NO -> accountNumber`), so an earlier step's mark is kept.
 - A TLE repeated in a group with a different value keeps the first value and marks
-  `indexError` (`TLE 'name' repeated with another value`).
+  `indexError` (`TLE "name" repeated with another value`). The name is quoted with
+  `Ebcdic.quote`, so control characters in it are escaped, never copied raw.
 - The job fails, with the byte offset, for: bytes that aren't AFP (`AfpFormatException`), an End
   that doesn't close the innermost Begin, a Begin never closed, a BPG outside any group, and a
   TLE that can't be decoded. An optional `codePage` param (a Java charset name, default IBM037)

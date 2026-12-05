@@ -160,7 +160,8 @@ report's line total rounded *down* to two decimals, in its own commit.
   extension and strips padding. Bytes 6-7 are `reserved()`, not a sequence number. `FieldType`
   lists all 98 structured fields from Appendix E; Begin/End is the middle ID byte (`A8`/`A9`).
   `TleDecoder` reads triplets `01` (code page), `02` type `0B` (name) and `36` (value); text is
-  EBCDIC via `Ebcdic` (IBM037 default, code page is a parameter).
+  EBCDIC via `Ebcdic` (IBM037 default, code page is a parameter). `Ebcdic.quote` quotes and
+  escapes decoded text; use it for every file-derived name or value in output or a message.
   `AfpFraming` says what sits between fields: `STRICT` (the default, nothing), `PADDED` (CR, LF
   and NUL skipped), `RDW` (a 4-byte record descriptor word before each field), `BDW` (blocks of
   RDW records) or `AUTO` (picked from the first bytes). `AfpReader(in, framing)` parses an RDW

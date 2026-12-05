@@ -386,7 +386,8 @@ public final class SplitAfpStep implements Step {
                 Tle tle = decode(field);
                 String earlier = tles.putIfAbsent(tle.name(), tle.value());
                 if (earlier != null && !earlier.equals(tle.value())) {
-                    problems.add("TLE '" + tle.name() + "' repeated with another value");
+                    problems.add("TLE " + Ebcdic.quote(tle.name())
+                            + " repeated with another value");
                 }
             }
         }
@@ -427,7 +428,8 @@ public final class SplitAfpStep implements Step {
                 Tle tle = decode(field);
                 String earlier = properties.putIfAbsent(tle.name(), tle.value());
                 if (earlier != null && !earlier.equals(tle.value())) {
-                    problems.add("TLE '" + tle.name() + "' repeated with another value");
+                    problems.add("TLE " + Ebcdic.quote(tle.name())
+                            + " repeated with another value");
                 }
             }
         }
