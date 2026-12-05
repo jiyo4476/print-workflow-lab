@@ -7,9 +7,11 @@ import dev.yjimmy.printlab.steps.WriteOutputStep;
 import dev.yjimmy.printlab.store.Database;
 import dev.yjimmy.printlab.store.JdbcJobStore;
 import dev.yjimmy.printlab.workflow.FileJobStore;
+import dev.yjimmy.printlab.workflow.FileStartupReconciler;
 import dev.yjimmy.printlab.workflow.Job;
 import dev.yjimmy.printlab.workflow.JobStore;
 import dev.yjimmy.printlab.workflow.StepRegistry;
+import dev.yjimmy.printlab.workflow.WorkRootLock;
 import dev.yjimmy.printlab.workflow.WorkflowDefinition;
 import dev.yjimmy.printlab.workflow.WorkflowEngine;
 import jakarta.servlet.ServletContext;
@@ -51,6 +53,7 @@ public final class WorkflowContextListener implements ServletContextListener {
     private final Function<String, String> env;
     private final Consumer<Job> onJobDone;
     private InputDevices running;
+    private WorkRootLock workLock;
 
     /** The container's constructor: reads the settings from the environment and the WAR. */
     public WorkflowContextListener() {
@@ -82,9 +85,13 @@ public final class WorkflowContextListener implements ServletContextListener {
                     + " answers 503");
         }
         StepRegistry registry = registry(config);
-        if (jobs != null) {
-            // Before the devices start, so no job of this run can look unfinished.
+        // Before the devices start, so no job of this run can look unfinished; and only with the
+        // work root's lock, so a second app on the same folders can't fail the first one's jobs.
+        workLock = WorkRootLock.acquireForStartup(config.workRoot());
+        if (workLock != null && jobs != null) {
             new StartupReconciler(jobs, config.workRoot(), config.errorDir(), clock).run();
+        } else if (workLock != null) {
+            new FileStartupReconciler(config.workRoot(), config.errorDir(), clock).run();
         }
         InputDevices devices = startDevices(config, clock, store, registry);
         RetryService retries = devices == null || jobs == null ? null
@@ -141,15 +148,28 @@ public final class WorkflowContextListener implements ServletContextListener {
 
     @Override
     public void contextDestroyed(ServletContextEvent event) {
-        if (running == null) {
+        try {
+            if (running != null) {
+                running.close();
+            }
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+        } finally {
+            running = null;
+            releaseWorkLock();
+        }
+    }
+
+    private void releaseWorkLock() {
+        if (workLock == null) {
             return;
         }
         try {
-            running.close();
-        } catch (InterruptedException e) {
-            Thread.currentThread().interrupt();
+            workLock.close();
+        } catch (IOException e) {
+            log.warn("Could not release the work folder's lock: {}", e.toString());
         }
-        running = null;
+        workLock = null;
     }
 
     private static JdbcJobStore openDatabase(PrintLabConfig config, Clock clock) {

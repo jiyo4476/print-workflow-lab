@@ -17,8 +17,10 @@ import dev.yjimmy.printlab.testdata.AfpFramer;
 import dev.yjimmy.printlab.testdata.StatementAfpGenerator;
 import dev.yjimmy.printlab.testdata.StatementPdfGenerator;
 import dev.yjimmy.printlab.workflow.FileJobStore;
+import dev.yjimmy.printlab.workflow.FileStartupReconciler;
 import dev.yjimmy.printlab.workflow.JobStore;
 import dev.yjimmy.printlab.workflow.StepRegistry;
+import dev.yjimmy.printlab.workflow.WorkRootLock;
 import dev.yjimmy.printlab.workflow.WorkflowDefinition;
 import java.io.IOException;
 import java.io.InputStream;
@@ -313,8 +315,14 @@ public final class App {
         // Millisecond ticks: Windows clocks report 100 ns digits nobody needs to read.
         Clock clock = Clock.tickMillis(ZoneOffset.UTC);
         JobStore store = jobStore(clock);
+        Path workRoot = Path.of("work");
+        // Held until the program ends (the operating system frees it if the program dies).
+        WorkRootLock workLock = WorkRootLock.acquireForStartup(workRoot);
+        if (workLock != null && store instanceof FileJobStore) {
+            new FileStartupReconciler(workRoot, Path.of("error"), clock).run();
+        }
         InputDevices running = new InputDevices(devices, WorkflowDefinition::load,
-                StepRegistry.withBuiltIns(), Path.of("work"), Path.of("error"),
+                StepRegistry.withBuiltIns(), workRoot, Path.of("error"),
                 clock, job -> { }, store);
         Runtime.getRuntime().addShutdownHook(new Thread(() -> {
             try {
@@ -329,7 +337,9 @@ public final class App {
                     + device.folder().toAbsolutePath() + " -> " + device.workflow());
         }
         // The devices run on their own threads; keep the program alive until it's stopped.
-        Thread.currentThread().join();
+        try (workLock) {
+            Thread.currentThread().join();
+        }
     }
 
     /** The job store the settings choose: the database if {@code PRINTLAB_DB_URL} is set. */
