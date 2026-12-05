@@ -138,7 +138,7 @@ As built. Names that differ from the first draft of this plan are noted.
   - reprint: `reprintMakesAChildJobWithOnlyTheSelectedDocuments`, `reprintLeavesTheOriginalJobUnchanged`,
     `reprintWithAnUnknownIdFailsTheWholeRequest`, `reprintAcrossJobsIsRefusedAndNamesTheJobs`,
     `reprintWithNoDocumentsOrBadBodyIs400`, `reprintOfADocumentWithoutAFileIs409`,
-    `reprintThatCannotBeQueuedLeavesNoChildJob`
+    `reprintThatCannotBeQueuedLeavesNoChildJob`, `reprintedChildJobIsReadableAtOnce`
   - retry: `retryOfUnknownJobReturns404`, `retryOfCompletedJobIsRejected`,
     `retryRunsFromTheFailedStepAndRecordsIt`, `retryPassesTheDeviceToTheRunner`,
     `doubleSubmitRetryDoesNotRunTwice`, `retryMovesTheInputBackFromTheErrorFolder`,

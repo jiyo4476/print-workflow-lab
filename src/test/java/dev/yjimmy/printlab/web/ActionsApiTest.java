@@ -262,6 +262,20 @@ public class ActionsApiTest extends ApiTestBase {
     }
 
     @Test
+    public void reprintedChildJobIsReadableAtOnce() throws Exception {
+        writtenJob("job-r", 1);
+        long id = documentIds("job-r").get(0);
+        reprintQueue.hold = true;
+
+        var response = reprint("{\"documentIds\": [" + id + "]}");
+
+        assertThat(response.statusCode()).isEqualTo(201);
+        String child = ApiJson.MAPPER.readTree(response.body()).get("jobId").asText();
+        assertThat(store.findJob(child)).as("saved before it runs").isPresent();
+        assertThat(store.findDocuments(child)).hasSize(1);
+    }
+
+    @Test
     public void retryOfUnknownJobReturns404() throws Exception {
         assertThat(post("/api/jobs/nope/retry").statusCode()).isEqualTo(404);
     }
