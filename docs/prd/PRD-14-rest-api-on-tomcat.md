@@ -59,7 +59,10 @@ framework, is practice in request handling, status codes, streaming and lifecycl
   (`application/pdf`, or `application/afp` / `application/octet-stream` for AFP) and refuses
   any path outside the output directory.
 - **FR-6** `GET /api/documents/{id}/structure` returns structured fields (AFP) or the object tree
-  plus page operators (PDF). A corrupt file is a 422 with the byte offset.
+  plus page operators (PDF). A corrupt file is a 422 with the byte offset. At most two are
+  parsed at once; another request gets a 503 with `Retry-After` at once
+  ([Q-25](../OPEN_QUESTIONS.md#q-25--bounding-structure-requests);
+  `StructureLimitTest.structureRequestsBeyondTheLimitAreTurnedAwayAt503`).
 - **FR-7** Every error is JSON `{ "error": "...", "status": N }`; an uncaught exception becomes a
   500 without a stack trace in the body.
 - **FR-8** `WorkflowContextListener` starts the input devices (PRD-06) and engine on

@@ -41,6 +41,7 @@ are suggestions, not decisions: the PR that answers the question makes the call.
 | [Q-22](#q-22--links-and-special-files-in-hot-folders) | [PRD-06](prd/PRD-06-multiple-input-devices.md), [PRD-18](prd/PRD-18-docker-demo-and-polish.md) | What happens to a symbolic link in a hot folder, and who does the container run as? | Refuse links; run as non-root | **Answered:** refused at intake and in the ticket step; image runs as uid 1000 |
 | [Q-23](#q-23--property-names-the-app-sets-itself) | [PRD-15](prd/PRD-15-reprint-and-retry.md), [PRD-06](prd/PRD-06-multiple-input-devices.md) | Can a file or a ticket set a property the app sets itself? | No: reserve them | **Answered:** reprint drops `reprintMarked`; tickets can't set app-set job properties; splitter names a follow-up |
 | [Q-24](#q-24--which-host-names-the-app-answers) | [PRD-14](prd/PRD-14-rest-api-on-tomcat.md), [PRD-17](prd/PRD-17-dashboard-actions.md) | Which `Host` names does the app answer? | An allow-list in a filter | **Answered:** loopback names plus `PRINTLAB_ALLOWED_HOSTS`; 421 otherwise; anti-framing headers |
+| [Q-25](#q-25--bounding-structure-requests) | [PRD-14](prd/PRD-14-rest-api-on-tomcat.md) | How is the work of a structure request bounded? | A limit on parses at once, then a deadline | **Answered:** two at once, 503 beyond; no deadline yet |
 
 ## PRD-02 — Routing rules and exception queue
 
@@ -578,3 +579,25 @@ framed, and a framed dashboard's own POSTs are same-origin too (clickjacking).
     PRD-20's k3s probes send the pod IP as `Host`, so they will need `httpHeaders` with
     `Host: localhost`, or the probe address in the list.
 - **Status:** Answered (2026-12-05) · **PR:** security-review fixes (plan PRs 14, 17)
+
+### Q-25 — Bounding structure requests
+
+**Question:** `GET /api/documents/{id}/structure` parses the document's content streams on the
+request thread, with no time limit and no limit on concurrent requests. The review made a
+1,280-byte input whose structure took 18.9 s (the content-stream parse is quadratic on it; that
+is being fixed on its own branch). Anyone who can reach the API could send such requests in
+parallel and use up Tomcat's 200 worker threads, stopping the dashboard and the API.
+
+| Option | Pros | Cons |
+|---|---|---|
+| **A. A limit on parses at once (a semaphore), 503 beyond it** | Small; bounds the threads at risk whatever makes a parse slow. | A slow parse still runs to the end; two hostile requests block structure views for everyone until they finish. |
+| **B. A deadline per request, checked in the parser** | Bounds each parse's time. | Needs a budget passed into `ContentStreamParser`, which is being changed on another branch. |
+| **C. Both** | Bounds threads and time. | The cost of both. |
+
+**Recommendation:** A now, B once the parser fix lands.
+
+- **Answer:** A. `DocumentsServlet` parses at most two structures at once
+  (`MAX_STRUCTURE_PARSES`); a request beyond that gets 503 with `Retry-After: 5` and a JSON
+  error at once, without touching the file. The permit is released however the parse ends.
+  **Follow-up:** a per-request deadline (B), once `ContentStreamParser`'s quadratic case is fixed.
+- **Status:** Answered (2026-12-05) · **PR:** security-review fixes (plan PR 14)

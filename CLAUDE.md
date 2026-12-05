@@ -163,7 +163,8 @@ report's line total rounded *down* to two decimals, in its own commit.
   `ApiServices` in a context attribute. Endpoints: `GET /api/health`; `JobsServlet`
   (`GET /api/jobs`, `/api/jobs/{id}`, `/api/jobs/{id}/documents`, `POST /api/jobs/{id}/retry`);
   `DocumentsServlet` (`GET /api/documents` search, `/{id}/file`, `/{id}/structure`,
-  `POST /api/documents/reprint`). API servlets extend `JsonServlet`: JSON errors, no stack
+  `POST /api/documents/reprint`). Structure is parsed on the request thread, at most
+  `MAX_STRUCTURE_PARSES` (2) at once; more get 503 with `Retry-After` (Q-25). API servlets extend `JsonServlet`: JSON errors, no stack
   traces, cross-site POSTs refused. `SecurityFilter` covers every path, static files included:
   a `Host` other than `localhost`, `127.0.0.1`, `[::1]` or a name in `PRINTLAB_ALLOWED_HOSTS`
   (ports ignored) gets 421 (DNS rebinding, Q-24), and every response sets
