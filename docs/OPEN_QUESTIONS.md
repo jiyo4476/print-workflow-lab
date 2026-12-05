@@ -39,6 +39,7 @@ are suggestions, not decisions: the PR that answers the question makes the call.
 | [Q-20](#q-20--what-does-sequence-mean) | [PRD-12](prd/PRD-12-barcode-step.md) | What does `${sequence}` mean? | Mailing order, renumbered after presort | **Decided:** mailing order |
 | [Q-21](#q-21--what-units-do-the-barcode-position-and-size-use) | [PRD-12](prd/PRD-12-barcode-step.md) | What units do the barcode position and size use? | Points, from the top-left | **Decided:** points |
 | [Q-22](#q-22--links-and-special-files-in-hot-folders) | [PRD-06](prd/PRD-06-multiple-input-devices.md), [PRD-18](prd/PRD-18-docker-demo-and-polish.md) | What happens to a symbolic link in a hot folder, and who does the container run as? | Refuse links; run as non-root | **Answered:** refused at intake and in the ticket step; image runs as uid 1000 |
+| [Q-23](#q-23--property-names-the-app-sets-itself) | [PRD-15](prd/PRD-15-reprint-and-retry.md), [PRD-06](prd/PRD-06-multiple-input-devices.md) | Can a file or a ticket set a property the app sets itself? | No: reserve them | **Answered:** reprint drops `reprintMarked`; tickets can't set app-set job properties; splitter names a follow-up |
 
 ## PRD-02 — Routing rules and exception queue
 
@@ -512,3 +513,35 @@ less.
     not to `/proc`), and Linux's `protected_hardlinks` stops a user linking a file they don't
     own. Windows has no portable way to tell one apart.
 - **Status:** Answered (2026-12-05) · **PR:** security-review fixes (plan PRs 6, 18)
+
+### Q-23 — Property names the app sets itself
+
+**Question:** property names come from files (AFP TLE names) and from job tickets, and values
+from both and from PDF regions and `DPM`. What stops one of them setting a property the app
+relies on? The review ran an AFP file with a TLE named `reprintMarked`: the stored document had
+`reprintMarked=yes`, its reprint copied it, and `MarkReprint` skipped the document, so the
+reprint went out with no mark. A ticket line `parentJobId=<job>` made an ordinary job look like a
+reprint (the AFP `Reprint` TLE value, the startup advice), and `outputDir`, `documentCount` and
+the like read as app-set values until a later step replaced them.
+
+| Option | Pros | Cons |
+|---|---|---|
+| **A. Refuse or rename colliding names where values enter (splitters, tickets)** | One rule at the source; every later step can trust the names. | The split steps are being changed on another branch; touching them here would conflict. |
+| **B. Don't trust the property where it matters (`ReprintService` drops `reprintMarked`; tickets can't set app-set job properties)** | Small, local, and closes the reproduced paths. | Each consumer has to know; a new app-set name needs adding again. |
+
+**Recommendation:** B now, A as a follow-up.
+
+- **Answer:** B.
+  - `ReprintService` copies the originals' properties without `reprintMarked`
+    (`MarkReprintStep.MARKED`), so every child document is marked. Reprinting a reprint marks
+    it again, which is the safe way round.
+  - `SetJobPropsFromTextFileStep.PROTECTED` lists every job property the app sets:
+    `inputFileName`, `inputDevice`, `parentJobId`, `outputDir`, `documentCount`, `totalPages`,
+    `documentBytes`, `uncoveredPages`. A ticket line for one is ignored, with a warning.
+  - A ticket line with a control character (NUL, escape, ...; tab is fine) fails the job with
+    its line number, unquoted.
+  - **Follow-up:** have `SplitAfp` refuse or rename TLE names that collide with app-set document
+    properties (`queue`, `pageCount`, `format`, `indexError`, `preflight`, `preflightIssues`,
+    `reprintMarked`), as `SplitPdfByDPart` already does for three of them. Left out here because
+    another branch changes `SplitAfpStep`.
+- **Status:** Answered (2026-12-05) · **PR:** security-review fixes (plan PRs 6, 15)

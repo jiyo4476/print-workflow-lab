@@ -80,6 +80,42 @@ public class SetJobPropsFromTextFileStepTest {
     }
 
     @Test
+    public void ticketCannotSetPropertiesTheAppSetsLater() throws Exception {
+        // parentJobId would make an ordinary job look like a reprint (the AFP Reprint TLE, the
+        // startup advice); the others would read as app-set values until a step replaced them.
+        ticket("run.pdf.jobprops", "parentJobId=job-other", "outputDir=/etc",
+                "documentCount=999", "totalPages=1", "documentBytes=0", "uncoveredPages=0",
+                "customer=ACME");
+
+        new SetJobPropsFromTextFileStep(Map.of()).execute(job);
+
+        assertThat(job.properties()).doesNotContainKeys("parentJobId", "outputDir",
+                "documentCount", "totalPages", "documentBytes", "uncoveredPages");
+        assertEquals("other lines still apply", "ACME", job.properties().get("customer"));
+    }
+
+    @Test
+    public void controlCharactersFailTheJobWithoutQuotingTheLine() throws Exception {
+        ticket("run.pdf.jobprops", "customer=ACME", "note=a\u0000b", "x=1");
+
+        IllegalStateException e = assertThrows(IllegalStateException.class,
+                () -> new SetJobPropsFromTextFileStep(Map.of()).execute(job));
+
+        assertEquals("message", "run.pdf.jobprops line 2 has a control character;"
+                + " a ticket is plain text", e.getMessage());
+        assertThat(job.properties()).doesNotContainKey("customer");
+    }
+
+    @Test
+    public void tabsInsideAValueAreKept() throws Exception {
+        ticket("run.pdf.jobprops", "note=a\tb");
+
+        new SetJobPropsFromTextFileStep(Map.of()).execute(job);
+
+        assertEquals("note", "a\tb", job.properties().get("note"));
+    }
+
+    @Test
     public void missingTicketDoesNothing() throws Exception {
         Map<String, String> before = Map.copyOf(job.properties());
 

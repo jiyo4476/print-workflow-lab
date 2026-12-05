@@ -41,16 +41,21 @@ import org.slf4j.LoggerFactory;
  * Names and values are trimmed, and a value may contain {@code =}. Lines for {@link #PROTECTED}
  * properties are ignored, with a warning. Blank lines and lines starting with {@code #} are
  * ignored. A later line for the same name wins, and a line overrides any job
- * property already set. A line with no {@code =}, or an empty name, fails the job with its line
- * number. With no file, the step does nothing (unless {@code required}).
+ * property already set. A line with no {@code =}, or an empty name, or a control character (a
+ * NUL, an escape; tabs are fine), fails the job with its line number. With no file, the step does
+ * nothing (unless {@code required}). A ticket that is a symbolic link fails the job unread.
  */
 public final class SetJobPropsFromTextFileStep implements Step {
 
     /**
-     * Job properties the app sets at intake, which a ticket can't change: the input's file name
-     * and the input device it came through. A ticket line for one is ignored, with a warning.
+     * Job properties the app sets itself, which a ticket can't set: at intake, the input's file
+     * name and the input device it came through; for a reprint, the job it reprints (which
+     * MarkReprint writes into the AFP {@code Reprint} TLE); and what the split and output steps
+     * record later. A ticket line for one is ignored, with a warning.
      */
-    public static final Set<String> PROTECTED = Set.of("inputFileName", "inputDevice");
+    public static final Set<String> PROTECTED = Set.of("inputFileName", "inputDevice",
+            "parentJobId", "outputDir", "documentCount", "totalPages", "documentBytes",
+            "uncoveredPages");
 
     /** Appended to the input file's name to find its job ticket. */
     public static final String EXTENSION = ".jobprops";
@@ -149,6 +154,11 @@ public final class SetJobPropsFromTextFileStep implements Step {
         return lines;
     }
 
+    /** True if {@code line} has a C0 control character other than tab, or DEL. */
+    private static boolean hasControlCharacter(String line) {
+        return line.chars().anyMatch(c -> (c < 0x20 && c != '\t') || c == 0x7F);
+    }
+
     /** The longest name and value the database keeps whole. */
     private static final int MAX_NAME_LENGTH = 255;
     private static final int MAX_VALUE_LENGTH = 2000;
@@ -163,6 +173,11 @@ public final class SetJobPropsFromTextFileStep implements Step {
             }
             if (line.isEmpty() || line.startsWith("#")) {
                 continue;
+            }
+            if (hasControlCharacter(line)) {
+                // Not quoted: it could be anything, NULs and terminal escapes included.
+                throw new IllegalStateException(source + " line " + (i + 1)
+                        + " has a control character; a ticket is plain text");
             }
             int eq = line.indexOf('=');
             if (eq < 0) {

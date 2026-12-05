@@ -121,7 +121,8 @@ report's line total rounded *down* to two decimals, in its own commit.
   `MapPropertiesStep` renames properties (all at once; every name comes from the YAML).
   `SetJobPropsFromTextFileStep` (first in every sample workflow's receive phase) reads the job
   ticket `<input>.jobprops` (`name=value` lines) from the work folder into job properties
-  (`PROTECTED` names such as `inputFileName` are ignored); no file is a no-op unless
+  (`PROTECTED` names, every job property the app sets such as `inputFileName` and
+  `parentJobId`, are ignored; a control character fails the job); no file is a no-op unless
   `required: true`. `ErrorFolder` moves a failed job's ticket next to its input.
   `RouteDocuments` sets the `queue` document
   property; `WriteOutput` writes each queue to `output/<jobId>/<queue>/`, keeping each

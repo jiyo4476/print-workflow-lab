@@ -50,7 +50,11 @@ with the review fixes, GitHub #17; this PR adds the multi-device ones.)
   moves with its input (`JobIntake`), and the device's workflow reads it with
   `SetJobPropsFromTextFile` in its receive phase. A ticket never matches a device's glob, so it's
   never started as a job of its own. `inputDevice` is set before the receive phase, so a
-  ticket line can't override it.
+  ticket line can't override it. Nor can a ticket set any other job property the app sets
+  (`parentJobId`, `outputDir`, `documentCount`, ...), and a line with a control character
+  fails the job ([Q-23](../OPEN_QUESTIONS.md#q-23--property-names-the-app-sets-itself);
+  `SetJobPropsFromTextFileStepTest.ticketCannotSetPropertiesTheAppSetsLater`,
+  `controlCharactersFailTheJobWithoutQuotingTheLine`).
 - A file still growing after about a minute is left for the next rescan, so it can't hold up the
   rest of its folder. An input named `error.txt` or `job.json` is renamed `input-<name>` when
   claimed (its ticket with it), so the app's own files can't overwrite it.
