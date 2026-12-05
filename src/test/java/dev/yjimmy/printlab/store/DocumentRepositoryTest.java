@@ -12,13 +12,20 @@ import dev.yjimmy.printlab.workflow.JobState;
 import dev.yjimmy.printlab.workflow.JobSummary;
 import dev.yjimmy.printlab.workflow.Phase;
 import java.io.IOException;
+import java.lang.reflect.InvocationTargetException;
+import java.lang.reflect.Method;
+import java.lang.reflect.Proxy;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.sql.Connection;
+import java.sql.PreparedStatement;
 import java.sql.ResultSet;
 import java.sql.Statement;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.atomic.AtomicInteger;
+import java.util.function.BiFunction;
+import java.util.stream.IntStream;
 import org.junit.Before;
 import org.junit.Rule;
 import org.junit.Test;
@@ -106,6 +113,66 @@ public class DocumentRepositoryTest {
                 assertThat(rs.getInt(1)).isZero();
             }
         }
+    }
+
+    @Test
+    public void manyDocumentsAreWrittenInBatchesNotOneAtATime() throws Exception {
+        List<Document> many = IntStream.rangeClosed(1, 2500)
+                .mapToObj(i -> doc(i, "account" + i, "statements")).toList();
+        AtomicInteger executions = new AtomicInteger();
+        try (Connection c = db.connect()) {
+            addJob(c, "j1");
+
+            documents.replaceAll(countingExecutions(c, executions), "j1", many);
+
+            // The delete, then a few batches: each one is a round trip to the database, so
+            // their number must not grow with every document.
+            assertThat(executions.get()).isLessThan(20);
+        }
+    }
+
+    @Test
+    public void everyDocumentKeepsItsOwnPropertiesAcrossBatches() throws Exception {
+        // More than two batches, with documents that have no properties among them.
+        List<Document> many = IntStream.rangeClosed(1, 2500)
+                .mapToObj(i -> i % 7 == 0 ? new Document(i, null, Map.of(), i)
+                        : doc(i, "account" + i, "statements"))
+                .toList();
+        try (Connection c = db.connect()) {
+            addJob(c, "j1");
+
+            documents.replaceAll(c, "j1", many);
+
+            List<StoredDocument> found = documents.findStoredByJob(c, "j1");
+            assertThat(found).extracting(StoredDocument::document).containsExactlyElementsOf(many);
+            // Ids go up with the order the documents were given in.
+            assertThat(found).extracting(StoredDocument::id).isSorted().doesNotHaveDuplicates();
+        }
+    }
+
+    /** {@code c}, counting the statements executed on it: a batch counts once. */
+    private static Connection countingExecutions(Connection c, AtomicInteger executions) {
+        return proxy(Connection.class, c, (method, result) ->
+                result instanceof PreparedStatement ps
+                        ? proxy(PreparedStatement.class, ps, (m, r) -> {
+                            if (m.getName().startsWith("execute")) {
+                                executions.incrementAndGet();
+                            }
+                            return r;
+                        })
+                        : result);
+    }
+
+    private static <T> T proxy(Class<T> type, T target,
+            BiFunction<Method, Object, Object> after) {
+        return type.cast(Proxy.newProxyInstance(type.getClassLoader(), new Class<?>[] {type},
+                (self, method, args) -> {
+                    try {
+                        return after.apply(method, method.invoke(target, args));
+                    } catch (InvocationTargetException e) {
+                        throw e.getCause();
+                    }
+                }));
     }
 
     @Test
