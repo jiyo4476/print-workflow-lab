@@ -201,7 +201,8 @@ report's line total rounded *down* to two decimals, in its own commit.
   images (3.0.3 loses what follows them).
   `GraphicsState` tracks the CTM (`q`/`Q` stack, `cm`), the text state and the text matrices;
   `Matrix` uses the spec's row vectors (`a.multiply(b)` applies `a` first). `TextPositionExtractor`
-  turns a page into `Glyph`s (top-left coordinates from the crop box, as regions use), following
+  turns a page into `Glyph`s (top-left coordinates from the crop box clipped to the media box,
+  as regions use and PDFBox does), following
   form XObjects; `Tf` looks its font up in the resources current when it runs and the state keeps
   the font dictionary, so a form without its own `Tf` uses its caller's font (8.10.1, as PDFBox
   does); fonts are `SimpleFont`s (`/Widths`, else the Standard 14 AFM files in the PDFBox

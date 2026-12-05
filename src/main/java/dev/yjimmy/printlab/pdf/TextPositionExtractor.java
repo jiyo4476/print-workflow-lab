@@ -69,12 +69,26 @@ public final class TextPositionExtractor {
         return run.glyphs;
     }
 
-    /** The crop box, else the media box, as {@code [left bottom right top]}; US Letter if neither. */
+    /**
+     * The crop box clipped to the media box (ISO 32000-1, 14.11.2, as PDFBox's
+     * {@code PDPage.getCropBox} clips it), else the media box, as {@code [left bottom right top]};
+     * US Letter if there's no media box.
+     */
     private double[] box(PdfPage page) {
-        PdfObject value = pdf.resolve(page.dictionary().get("CropBox"));
-        if (!(value instanceof PdfArray)) {
-            value = page.mediaBox().map(PdfObject.class::cast).orElse(null);
+        double[] media = rectangle(page, page.mediaBox().orElse(null));
+        if (media == null) {
+            media = new double[] {0, 0, 612, 792};
         }
+        double[] crop = rectangle(page, pdf.resolve(page.dictionary().get("CropBox")));
+        if (crop == null) {
+            return media;
+        }
+        return new double[] {Math.max(crop[0], media[0]), Math.max(crop[1], media[1]),
+                Math.min(crop[2], media[2]), Math.min(crop[3], media[3])};
+    }
+
+    /** {@code value} as a normalized {@code [left bottom right top]}, or null if it isn't a 4-item array. */
+    private double[] rectangle(PdfPage page, PdfObject value) {
         if (value instanceof PdfArray array && array.size() == 4) {
             double[] n = new double[4];
             for (int i = 0; i < 4; i++) {
@@ -85,7 +99,7 @@ public final class TextPositionExtractor {
             }
             return new double[] {Math.min(n[0], n[2]), Math.min(n[1], n[3]), Math.max(n[0], n[2]), Math.max(n[1], n[3])};
         }
-        return new double[] {0, 0, 612, 792};
+        return null;
     }
 
     /** One page's walk: the state, and the glyphs found so far. */

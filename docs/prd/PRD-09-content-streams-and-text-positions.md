@@ -152,7 +152,8 @@ metadata (PRD-10) are more reliable than reading text off the page.
   draw together may come to 256 MiB of content and a page to 1,000,000 glyphs, so forms that
   draw each other many times over fail instead of exhausting memory.
 - **Page coordinates**: x from the left of the crop box (else the media box), y down from its
-  top, the same coordinates PDFBox's `TextPosition.getX()`/`getY()` use.
+  top, the same coordinates PDFBox's `TextPosition.getX()`/`getY()` use. The crop box is first
+  clipped to the media box (14.11.2), as PDFBox's `PDPage.getCropBox()` clips it.
 - **Which glyphs a region holds**: those whose baseline start point is inside the rectangle
   (`Rectangle2D.contains`: left and top edges in, right and bottom out), PDFBox's rule, so the
   two agree. Fake bold (the same text again within a third of its width) is read once, as
@@ -198,6 +199,7 @@ metadata (PRD-10) are more reliable than reading text off the page.
 - Unit — `TextPositionTest`: `accountNumberFoundAtGeneratorPosition`,
   `tjKerningShiftsFollowingGlyphs`, `glyphsAdvanceByTheirAfmWidths`,
   `charAndWordSpacingAndHorizontalScaling`, `ctmAndCropBoxMoveTheOrigin`,
+  `cropBoxIsClippedToTheMediaBox`,
   `textInAFormXObjectIsFound`, `formWithoutTfUsesTheFontThePageChose`,
   `fontAFormSetsIsUndoneAfterTheForm`, `widthsArrayAndDifferencesAreRead`,
   `standard14CodesOutsideWidthsUseTheAfm`, `formsDrawnOverAndOverFailPastTheContentLimit`

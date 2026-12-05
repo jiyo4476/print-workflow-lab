@@ -133,6 +133,17 @@ public class TextPositionTest {
         assertEquals("width on the page", 13.34, a.width(), 1e-9);
     }
 
+    /** The crop box is clipped to the media box (14.11.2), as PDFBox's getCropBox does. */
+    @Test
+    public void cropBoxIsClippedToTheMediaBox() {
+        String content = "BT /F1 10 Tf 72 700 Td (A) Tj ET";
+        Glyph taller = glyphs(page("/CropBox [0 0 612 900]", content, HELVETICA, new PdfBytes("1.4"))).get(0);
+        assertAt(taller, 72, 92);
+
+        Glyph wider = glyphs(page("/CropBox [-50 -50 700 700]", content, HELVETICA, new PdfBytes("1.4"))).get(0);
+        assertAt(wider, 72, 0);
+    }
+
     @Test
     public void textInAFormXObjectIsFound() {
         PdfDocumentReader pdf = page("", "q 1 0 0 1 0 -100 cm /Fm1 Do Q BT /F1 10 Tf 0 0 Td (B) Tj ET", HELVETICA,
