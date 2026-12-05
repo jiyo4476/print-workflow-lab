@@ -29,8 +29,10 @@
   const history = (job) => JSON.stringify(job.get('steps') || []);
 
   /**
-   * The jobs list. {@code start()} loads it now and then every {@code pollMs}. {@code timers}
-   * (default: the window's setInterval and clearInterval) can be swapped for a test clock.
+   * The jobs list. {@code start()} loads it now, then again {@code pollMs} after each answer
+   * (success or failure), so a slow answer is waited for rather than cancelled by the next poll.
+   * {@code timers} (default: the window's setTimeout and clearTimeout) can be swapped for a test
+   * clock.
    */
   PrintLab.JobsController = Marionette.MnObject.extend({
     initialize(options) {
@@ -44,32 +46,54 @@
       this.token = 0;
       this.request = null;
       this.timer = null;
+      this.polling = false;
     },
 
     start() {
+      this.polling = true;
       this.refresh();
-      this.timer = this.timers.setInterval(() => this.refresh(), this.pollMs);
     },
 
-    /** Fetches the list. Aborts a refresh that is still in flight. */
+    /**
+     * Fetches the list now. Aborts a refresh that is still in flight and the timer for the next
+     * one; once this one answers, the next is due {@code pollMs} later.
+     */
     refresh() {
       const token = ++this.token;
+      this.stopTimer();
       if (this.request) this.request.abort();
       this.request = this.jobs.fetch({
         success: () => {
           if (token !== this.token) return;
+          this.request = null;
           this.lastLoadedAt = this.now();
           this.trigger('loaded', this.jobs);
+          this.schedule();
         },
         error: (collection, xhr) => {
-          if (token === this.token) this.trigger('error', xhr);
+          if (token !== this.token) return;
+          this.request = null;
+          this.trigger('error', xhr);
+          this.schedule();
         },
       });
     },
 
-    onDestroy() {
-      if (this.timer !== null) this.timers.clearInterval(this.timer);
+    schedule() {
+      this.stopTimer();
+      if (this.polling) {
+        this.timer = this.timers.setTimeout(() => this.refresh(), this.pollMs);
+      }
+    },
+
+    stopTimer() {
+      if (this.timer !== null) this.timers.clearTimeout(this.timer);
       this.timer = null;
+    },
+
+    onDestroy() {
+      this.polling = false;
+      this.stopTimer();
       this.token++;
       if (this.request) this.request.abort();
       this.request = null;
