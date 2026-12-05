@@ -303,6 +303,23 @@ public class SplitPdfByDPartStepTest {
         assertThat(job.documents().get(0).property("indexError")).isEqualTo("missing: name");
     }
 
+    @Test
+    public void aDpmValueTooLongToStoreMarksIndexError() throws Exception {
+        String longName = "A".repeat(2100);
+        Path input = write(flat(2,
+                "<< /Start 3 0 R /End 3 0 R /DPM << /AccountNumber (1111111111) /Name (" + longName
+                        + ") /Zip (80202) >> >>",
+                "<< /Start 4 0 R /End 4 0 R /DPM << /AccountNumber (2222222222) /Name (BLAKE)"
+                        + " /Zip (10001) >> >>"));
+
+        Job job = run(input, params(null, REQUIRED));
+
+        assertThat(job.documents().get(0).property("indexError"))
+                .isEqualTo("too long: name (2100 characters)");
+        assertThat(job.documents().get(0).property("name")).isEqualTo(longName);
+        assertThat(job.documents().get(1).property("indexError")).isNull();
+    }
+
     // Files the project's own reader can't read.
 
     @Test

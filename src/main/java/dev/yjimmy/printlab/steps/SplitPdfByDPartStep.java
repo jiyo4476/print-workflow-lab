@@ -246,6 +246,7 @@ public final class SplitPdfByDPartStep implements Step {
                     }
                 });
                 IndexErrors.markMissing(props, requiredProperties);
+                IndexErrors.markTooLong(props);
                 props.put("pageCount", String.valueOf(part.endPage() - part.startPage() + 1));
                 props.put("format", "pdf");
                 // Save while the source is still open: imported pages share its resources.

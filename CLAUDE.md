@@ -111,8 +111,9 @@ report's line total rounded *down* to two decimals, in its own commit.
   is far larger than the input; it never fails a job. Their package-private constructors take a
   `LongSupplier` for the heap limit so tests can pretend it's small.
   Per-document index problems (`requiredProperties`, repeated TLEs, `MapProperties` rename
-  conflicts) are appended to the `indexError` property through `IndexErrors`, never thrown, so
-  routing sends them to `exceptions`; structural problems in the file fail the job.
+  conflicts, PDF index values over 2,000 characters, the database's column size) are appended
+  to the `indexError` property through `IndexErrors`, never thrown, so routing sends them to
+  `exceptions`; structural problems in the file fail the job.
   `PreflightPdfStep` (PRD-11) checks each PDF document with `pdf/PreflightChecker`: version,
   encryption, embedded fonts in page resources and nested Form XObjects (depth-capped at 16),
   page size within tolerance, and rotation. It sets `preflight` (`pass|fail`) and

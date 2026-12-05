@@ -40,11 +40,13 @@ phases:
       type: RouteDocuments
       params:
         routes:
-          # Bad addresses can't be mailed: send them to the exception queue.
+          # Bad addresses can't be mailed: send them to the exception queue, and so is a
+          # statement whose index is doubtful (indexError, such as a value too long to store).
           # In a double-quoted YAML string a backslash must be doubled, so "\\d{5}" is the regex
           # \d{5} (exactly five digits). Single quotes need no escaping: '\d{5}'.
           - queue: exceptions
-            when: { any: [ { property: zip, operator: notMatches, value: "\\d{5}" },
+            when: { any: [ { property: indexError, operator: matches, value: '.+' },
+                           { property: zip, operator: notMatches, value: "\\d{5}" },
                            { property: name, operator: missing } ] }
           # Too many sheets for a standard envelope.
           - queue: large-envelope
