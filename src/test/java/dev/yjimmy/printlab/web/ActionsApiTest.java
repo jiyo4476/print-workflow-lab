@@ -107,6 +107,25 @@ public class ActionsApiTest extends ApiTestBase {
                 .resolve("00002.pdf"))).isEqualTo("doc-job-p-3");
     }
 
+    @Test
+    public void reprintDoesNotCarryAReprintMarkedPropertyFromTheFileIntoTheChild() throws Exception {
+        // A TLE (or DPM key, or ticket) named reprintMarked would otherwise make MarkReprint
+        // skip the document, and the reprint would go out looking like the original.
+        Job job = TestJobs.newJob("job-m", tmp, tmp.resolve("job-m-in.afp"));
+        Path file = Files.writeString(tmp.resolve("job-m-1.pdf"), "doc-job-m-1");
+        job.documents().add(new Document(1, file, Map.of("accountNumber", "acct1",
+                "format", "pdf", "queue", "statements", "reprintMarked", "yes"), 1));
+        new WorkflowEngine(TestWorkflows.of(step("write", "WriteOutput")), registry,
+                tmp.resolve("error"), TickingClock.oneSecondTicks(), store).run(job);
+
+        var response = reprint("{\"documentIds\": [" + documentIds("job-m").get(0) + "]}");
+
+        assertThat(response.statusCode()).isEqualTo(201);
+        Document child = store.findDocuments(childOf(response)).get(0);
+        assertThat(child.properties()).doesNotContainKey("reprintMarked")
+                .containsEntry("accountNumber", "acct1");
+    }
+
     private HttpResponse<String> reprint(String body, String key) throws Exception {
         return HttpClient.newHttpClient().send(HttpRequest.newBuilder(server.uri(
                 "/api/documents/reprint")).header("Idempotency-Key", key)
@@ -259,6 +278,20 @@ public class ActionsApiTest extends ApiTestBase {
 
         assertThat(response.statusCode()).isEqualTo(503);
         assertThat(store.listNewestFirst(10, 0)).as("the child was removed").hasSize(1);
+    }
+
+    @Test
+    public void reprintedChildJobIsReadableAtOnce() throws Exception {
+        writtenJob("job-r", 1);
+        long id = documentIds("job-r").get(0);
+        reprintQueue.hold = true;
+
+        var response = reprint("{\"documentIds\": [" + id + "]}");
+
+        assertThat(response.statusCode()).isEqualTo(201);
+        String child = ApiJson.MAPPER.readTree(response.body()).get("jobId").asText();
+        assertThat(store.findJob(child)).as("saved before it runs").isPresent();
+        assertThat(store.findDocuments(child)).hasSize(1);
     }
 
     @Test

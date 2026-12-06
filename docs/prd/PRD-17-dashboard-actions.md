@@ -63,6 +63,10 @@ behavior if the user leaves mid-request.
 
 **Non-functional**
 - **NFR-1** Same Marionette 4 rules and escaped templates as PRD-16.
+- **NFR-2** The dashboard can't be framed (`X-Frame-Options: DENY`, `Content-Security-Policy:
+  frame-ancestors 'none'`), and is answered only for allowed host names (PRD-14 FR-11). A framed
+  dashboard's own POSTs carry `Sec-Fetch-Site: same-origin`, so without this a page could trick
+  an operator into clicking Retry or Reprint, and a DNS-rebound page could post them itself.
 
 ## Design notes
 
@@ -125,6 +129,8 @@ Decisions for this PR are tracked in [`docs/OPEN_QUESTIONS.md`](../OPEN_QUESTION
   so sending the same documents again returns the child already made, even after leaving the page.
 - **Decided (Q-08):** the Exceptions view uses `GET /api/documents?queue=exceptions` with
   `limit` and `offset`; there's no dedicated exceptions endpoint.
+- **Decided (Q-25):** the security review's clickjacking and DNS-rebinding findings are closed by
+  NFR-2, in the server, so the dashboard's scripts are unchanged.
 
 ## Definition of done
 

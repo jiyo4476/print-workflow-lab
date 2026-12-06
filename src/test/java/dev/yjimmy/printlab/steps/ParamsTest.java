@@ -47,6 +47,17 @@ public class ParamsTest {
     }
 
     @Test
+    public void booleanParamAcceptsQuotedTrueAndFalse() {
+        assertEquals("YAML boolean", true, params("b", true).bool("b", false));
+        assertEquals("quoted true", true, params("b", "TRUE").bool("b", false));
+        assertEquals("quoted false", false, params("b", "False").bool("b", true));
+        assertEquals("fallback", true, params().bool("b", true));
+        assertThat(assertThrows(IllegalArgumentException.class,
+                () -> params("b", "yes").bool("b", false))).hasMessage(
+                        "Step param 'b' must be true or false");
+    }
+
+    @Test
     public void mapMustBeAMap() {
         Map<String, Object> regions = Map.of("a", List.of(1, 2, 3, 4));
         assertEquals("map", regions, params("regions", regions).map("regions"));

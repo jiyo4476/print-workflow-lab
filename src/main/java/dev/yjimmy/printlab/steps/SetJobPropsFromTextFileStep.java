@@ -2,11 +2,15 @@ package dev.yjimmy.printlab.steps;
 
 import dev.yjimmy.printlab.workflow.Job;
 import dev.yjimmy.printlab.workflow.Step;
+import java.io.BufferedReader;
 import java.io.IOException;
+import java.io.InputStreamReader;
 import java.nio.charset.CharacterCodingException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
+import java.nio.file.LinkOption;
 import java.nio.file.Path;
+import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -37,16 +41,21 @@ import org.slf4j.LoggerFactory;
  * Names and values are trimmed, and a value may contain {@code =}. Lines for {@link #PROTECTED}
  * properties are ignored, with a warning. Blank lines and lines starting with {@code #} are
  * ignored. A later line for the same name wins, and a line overrides any job
- * property already set. A line with no {@code =}, or an empty name, fails the job with its line
- * number. With no file, the step does nothing (unless {@code required}).
+ * property already set. A line with no {@code =}, or an empty name, or a control character (a
+ * NUL, an escape; tabs are fine), fails the job with its line number. With no file, the step does
+ * nothing (unless {@code required}). A ticket that is a symbolic link fails the job unread.
  */
 public final class SetJobPropsFromTextFileStep implements Step {
 
     /**
-     * Job properties the app sets at intake, which a ticket can't change: the input's file name
-     * and the input device it came through. A ticket line for one is ignored, with a warning.
+     * Job properties the app sets itself, which a ticket can't set: at intake, the input's file
+     * name and the input device it came through; for a reprint, the job it reprints (which
+     * MarkReprint writes into the AFP {@code Reprint} TLE); and what the split and output steps
+     * record later. A ticket line for one is ignored, with a warning.
      */
-    public static final Set<String> PROTECTED = Set.of("inputFileName", "inputDevice");
+    public static final Set<String> PROTECTED = Set.of("inputFileName", "inputDevice",
+            "parentJobId", "outputDir", "documentCount", "totalPages", "documentBytes",
+            "uncoveredPages");
 
     /** Appended to the input file's name to find its job ticket. */
     public static final String EXTENSION = ".jobprops";
@@ -98,7 +107,7 @@ public final class SetJobPropsFromTextFileStep implements Step {
     public void execute(Job job) throws IOException {
         String name = fileName != null ? fileName : job.inputFile().getFileName() + EXTENSION;
         Path file = job.workDir().resolve(name);
-        if (!Files.isRegularFile(file)) {
+        if (!Files.exists(file, LinkOption.NOFOLLOW_LINKS)) {
             if (required) {
                 throw new IllegalStateException("No job properties file '" + name + "' in "
                         + job.workDir() + "; put it in the hot folder before the input file");
@@ -106,9 +115,15 @@ public final class SetJobPropsFromTextFileStep implements Step {
             log.info("{} has no job properties file '{}'", job.id(), name);
             return;
         }
+        // Intake refuses links already; this is the second line, for a ticket put in the work
+        // folder some other way. A link would let the ticket be any file the app can read.
+        if (!Files.isRegularFile(file, LinkOption.NOFOLLOW_LINKS)) {
+            throw new IllegalStateException(name + " is a symbolic link or other special file,"
+                    + " not a plain file; links are never followed");
+        }
         List<String> lines;
         try {
-            lines = Files.readAllLines(file, StandardCharsets.UTF_8);
+            lines = readLines(file);
         } catch (CharacterCodingException e) {
             throw new IllegalStateException(name + " isn't UTF-8 text; save it as UTF-8", e);
         }
@@ -121,6 +136,27 @@ public final class SetJobPropsFromTextFileStep implements Step {
         }
         job.properties().putAll(read);
         log.info("{} set {} job properties from {}", job.id(), read.size(), name);
+    }
+
+    /**
+     * The file's UTF-8 lines, opened without following a link (O_NOFOLLOW where the platform has
+     * it), so a link swapped in after the check above is refused too.
+     */
+    private static List<String> readLines(Path file) throws IOException {
+        List<String> lines = new ArrayList<>();
+        try (BufferedReader reader = new BufferedReader(new InputStreamReader(
+                Files.newInputStream(file, LinkOption.NOFOLLOW_LINKS),
+                StandardCharsets.UTF_8.newDecoder()))) {
+            for (String line = reader.readLine(); line != null; line = reader.readLine()) {
+                lines.add(line);
+            }
+        }
+        return lines;
+    }
+
+    /** True if {@code line} has a C0 control character other than tab, or DEL. */
+    private static boolean hasControlCharacter(String line) {
+        return line.chars().anyMatch(c -> (c < 0x20 && c != '\t') || c == 0x7F);
     }
 
     /** The longest name and value the database keeps whole. */
@@ -137,6 +173,11 @@ public final class SetJobPropsFromTextFileStep implements Step {
             }
             if (line.isEmpty() || line.startsWith("#")) {
                 continue;
+            }
+            if (hasControlCharacter(line)) {
+                // Not quoted: it could be anything, NULs and terminal escapes included.
+                throw new IllegalStateException(source + " line " + (i + 1)
+                        + " has a control character; a ticket is plain text");
             }
             int eq = line.indexOf('=');
             if (eq < 0) {

@@ -87,6 +87,15 @@ public class RegionTextExtractorTest {
                 RegionTextExtractor.text(all(List.of(word("i", 0, 0), word("l", 0.5, 0)))));
     }
 
+    /** The same character just above, more than a third of its width higher, is a superscript, not a copy. */
+    @Test
+    public void raisedRepeatOnTheSameLineIsKept() {
+        assertEquals("3 up, past the 5/3 tolerance, on the same line", "22",
+                RegionTextExtractor.text(all(List.of(word("2", 0, 0), word("2", 0.5, -3)))));
+        assertEquals("1.5 up is within it: a copy", "2",
+                RegionTextExtractor.text(all(List.of(word("2", 0, 0), word("2", 0.5, -1.5)))));
+    }
+
     @Test
     public void aPageIsReadStraightIntoRegions() {
         PdfDocumentReader pdf = TextPositionTest.page("", "BT /F1 10 Tf 100 700 Td (Hello) Tj ET",

@@ -40,11 +40,13 @@ phases:
       type: RouteDocuments
       params:
         routes:
-          # Bad addresses can't be mailed: send them to the exception queue.
+          # Bad addresses can't be mailed: send them to the exception queue, and so is a
+          # statement whose index is doubtful (indexError, such as a value too long to store).
           # In a double-quoted YAML string a backslash must be doubled, so "\\d{5}" is the regex
           # \d{5} (exactly five digits). Single quotes need no escaping: '\d{5}'.
           - queue: exceptions
-            when: { any: [ { property: zip, operator: notMatches, value: "\\d{5}" },
+            when: { any: [ { property: indexError, operator: matches, value: '.+' },
+                           { property: zip, operator: notMatches, value: "\\d{5}" },
                            { property: name, operator: missing } ] }
           # Too many sheets for a standard envelope.
           - queue: large-envelope
@@ -66,12 +68,16 @@ phases:
   # "Printing" here means writing each queue's documents to the output folder, the way a
   # directory (hot-folder) printer would receive them.
   print:
-    # Stamp the inserter barcode on every page, after presort, so ${sequence} is the mailing
-    # position. The symbol sits in the bottom-left margin, clear of the regions above.
+    # Stamp the inserter barcode on every page, after route and presort. Each queue is its own
+    # print file, so the barcode carries the queue and ${queuePosition}, the statement's place in
+    # that file (1..n, no gaps; the same number as its file, standard/00003.pdf). ${sequence},
+    # the place in the whole job, would skip every statement routed to another queue, and an
+    # inserter reads a skipped number as a missing piece. The symbol sits in the bottom-left
+    # margin, clear of the regions above.
     - name: inserter-barcode
       type: AddBarcode
       params:
-        template: '${jobId}|${sequence}|${page}|${pageCount}|${accountNumber}'
+        template: '${jobId}|${queue}|${queuePosition}|${page}|${pageCount}|${accountNumber}'
         position: [72, 700]
         size: [72, 72]
     - name: write-output

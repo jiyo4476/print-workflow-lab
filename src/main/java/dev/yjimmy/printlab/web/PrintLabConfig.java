@@ -1,6 +1,9 @@
 package dev.yjimmy.printlab.web;
 
 import java.nio.file.Path;
+import java.util.LinkedHashSet;
+import java.util.Locale;
+import java.util.Set;
 import java.util.function.Function;
 
 /**
@@ -14,14 +17,18 @@ import java.util.function.Function;
  * @param databaseUrl the JDBC URL, or {@code null} when {@code PRINTLAB_DB_URL} isn't set
  * @param databaseUser the database user
  * @param databasePassword the database password
+ * @param allowedHosts host names the app answers besides {@code localhost}, {@code 127.0.0.1}
+ *     and {@code ::1} ({@link SecurityFilter}); {@code PRINTLAB_ALLOWED_HOSTS}, comma-separated,
+ *     lower-case, without ports or IPv6 brackets
  */
 record PrintLabConfig(Path home, String databaseUrl, String databaseUser,
-        String databasePassword) {
+        String databasePassword, Set<String> allowedHosts) {
 
     static final String HOME = "PRINTLAB_HOME";
     static final String DB_URL = "PRINTLAB_DB_URL";
     static final String DB_USER = "PRINTLAB_DB_USER";
     static final String DB_PASSWORD = "PRINTLAB_DB_PASSWORD";
+    static final String ALLOWED_HOSTS = "PRINTLAB_ALLOWED_HOSTS";
 
     /**
      * @param env reads environment variables (returns {@code null} for an unset one)
@@ -32,7 +39,31 @@ record PrintLabConfig(Path home, String databaseUrl, String databaseUser,
         String url = setting(DB_URL, env, contextParam, null);
         String user = setting(DB_USER, env, contextParam, "");
         String password = setting(DB_PASSWORD, env, contextParam, "");
-        return new PrintLabConfig(home, url, user, password);
+        Set<String> hosts = new LinkedHashSet<>();
+        for (String item : setting(ALLOWED_HOSTS, env, contextParam, "").split(",")) {
+            if (!item.isBlank()) {
+                hosts.add(hostName(item));
+            }
+        }
+        return new PrintLabConfig(home, url, user, password, Set.copyOf(hosts));
+    }
+
+    /**
+     * A host as {@code Host} headers and the allow-list compare it: trimmed, lower-case, without
+     * a port and without the brackets around an IPv6 address. A bare IPv6 address (several
+     * colons, no brackets) has no port to remove.
+     */
+    static String hostName(String host) {
+        String name = host.strip().toLowerCase(Locale.ROOT);
+        if (name.startsWith("[")) {
+            int close = name.indexOf(']');
+            return close < 0 ? name.substring(1) : name.substring(1, close);
+        }
+        int colon = name.indexOf(':');
+        if (colon >= 0 && colon == name.lastIndexOf(':')) {
+            return name.substring(0, colon);
+        }
+        return name;
     }
 
     private static String setting(String name, Function<String, String> env,

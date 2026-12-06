@@ -56,8 +56,23 @@ Plain JDBC rather than an ORM is deliberate practice in SQL schema design and qu
   A property name or value, error message, step name, queue or format too long for its column is
   stored cut short, ending in `...`, and NUL characters are dropped, so such a value can't stop a
   job's state being saved. A job ticket line over those limits fails the job with its line number.
+  An index value the PDF splitters read that is over 2,000 characters marks the document
+  `indexError` (`too long: name (N characters)`), and the sample workflows route it to
+  `exceptions`, so no statement is filed under a value the database cut short. The document
+  keeps the whole value. AFP TLE values can't reach the limit (a triplet holds at most 254 bytes).
+- **FR-6a** Job and document properties come back in the order they were saved (`prop_order`,
+  added in V3), so `documents.csv` keeps its column order after a retry or reprint. Rows saved
+  before V3 come back by name.
 - **FR-7** A job completed before a restart is readable after it; a failed job is stored with its
   error and failing step.
+- **FR-7a** A job left received or processing by an app that was killed or stopped is failed at
+  the next startup, before any device starts: its unfinished step is recorded as failed and its
+  input (with its ticket) goes to `error/<jobId>/`. With a database the stored jobs are checked
+  (`StartupReconciler`); without one, each `work/*/job.json` (`FileStartupReconciler`, also run by
+  `App run` when no database is set). Both run only while the app holds `work/.printlab.lock`
+  (`WorkRootLock`), so a second app on the same folders leaves the first one's jobs alone; it logs
+  a warning instead. The lock is held until the app stops, and the operating system frees it if
+  the process dies.
 
 **Non-functional**
 - **NFR-1** Every query uses `PreparedStatement` parameters; no string-built SQL.

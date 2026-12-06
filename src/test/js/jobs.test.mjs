@@ -144,13 +144,90 @@ describe('jobs', () => {
       const controller = new window.PrintLab.JobsController({ timers: clock, pollMs: 5000 });
       controller.start();
       assert.equal(ajax.requests.length, 1);
+      ajax.requests[0].respond([]);
 
       clock.tick(5000);
-      assert.equal(ajax.requests.length, 2, 'a refresh every 5 seconds');
+      assert.equal(ajax.requests.length, 2, 'a refresh 5 seconds after each answer');
 
       controller.destroy();
       clock.tick(60000);
       assert.equal(ajax.requests.length, 2, 'no requests after teardown');
+    } finally {
+      clock.restore();
+    }
+  });
+});
+
+describe('jobs polling', () => {
+  it('aPollSlowerThanTheIntervalIsLetFinishAndTheNextWaitsForIt', () => {
+    const window = loadDashboard();
+    const ajax = deferredAjax();
+    window.Backbone.ajax = ajax;
+    const clock = sinon.useFakeTimers();
+    try {
+      const controller = new window.PrintLab.JobsController({ timers: clock, pollMs: 5000 });
+      const loaded = sinon.spy();
+      controller.on('loaded', loaded);
+      controller.start();
+
+      clock.tick(60000);
+      assert.equal(ajax.requests.length, 1, 'no new poll while one is still waiting');
+      assert.equal(ajax.requests[0].aborted, false, 'the slow poll is not cancelled');
+
+      ajax.requests[0].respond([job('job-1', 'COMPLETE')]);
+      assert.equal(loaded.callCount, 1, 'the slow answer still loads the list');
+
+      clock.tick(4999);
+      assert.equal(ajax.requests.length, 1);
+      clock.tick(1);
+      assert.equal(ajax.requests.length, 2, 'the next poll comes pollMs after the answer');
+      controller.destroy();
+    } finally {
+      clock.restore();
+    }
+  });
+
+  it('aFailedPollIsTriedAgainAfterTheInterval', () => {
+    const window = loadDashboard();
+    const ajax = deferredAjax();
+    window.Backbone.ajax = ajax;
+    const clock = sinon.useFakeTimers();
+    try {
+      const controller = new window.PrintLab.JobsController({ timers: clock, pollMs: 5000 });
+      const failed = sinon.spy();
+      controller.on('error', failed);
+      controller.start();
+
+      ajax.requests[0].fail(503);
+      assert.equal(failed.callCount, 1);
+      clock.tick(5000);
+      assert.equal(ajax.requests.length, 2, 'polling goes on after a failure');
+      controller.destroy();
+      clock.tick(60000);
+      assert.equal(ajax.requests.length, 2, 'and stops at teardown');
+    } finally {
+      clock.restore();
+    }
+  });
+
+  it('aManualRefreshRestartsTheIntervalFromItsAnswer', () => {
+    const window = loadDashboard();
+    const ajax = deferredAjax();
+    window.Backbone.ajax = ajax;
+    const clock = sinon.useFakeTimers();
+    try {
+      const controller = new window.PrintLab.JobsController({ timers: clock, pollMs: 5000 });
+      controller.start();
+      ajax.requests[0].respond([]);
+      clock.tick(3000);
+
+      controller.refresh();
+      ajax.requests[1].respond([]);
+      clock.tick(4999);
+      assert.equal(ajax.requests.length, 2, 'the old timer was replaced, not kept');
+      clock.tick(1);
+      assert.equal(ajax.requests.length, 3);
+      controller.destroy();
     } finally {
       clock.restore();
     }

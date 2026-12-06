@@ -1,5 +1,6 @@
 package dev.yjimmy.printlab.web;
 
+import jakarta.servlet.Filter;
 import jakarta.servlet.ServletContextEvent;
 import jakarta.servlet.ServletContextListener;
 import jakarta.servlet.http.HttpServlet;
@@ -9,6 +10,8 @@ import org.apache.catalina.Context;
 import org.apache.catalina.Lifecycle;
 import org.apache.catalina.LifecycleException;
 import org.apache.catalina.startup.Tomcat;
+import org.apache.tomcat.util.descriptor.web.FilterDef;
+import org.apache.tomcat.util.descriptor.web.FilterMap;
 
 /**
  * An embedded Tomcat on a random free port, for testing servlets over real HTTP. Register
@@ -29,6 +32,26 @@ final class TomcatTestServer implements AutoCloseable {
     TomcatTestServer servlet(String name, HttpServlet servlet, String urlPattern) {
         Tomcat.addServlet(context, name, servlet);
         context.addServletMappingDecoded(urlPattern, name);
+        return this;
+    }
+
+    /** Serves the base folder's files at {@code /}, as the WAR serves the dashboard. */
+    TomcatTestServer staticFiles() {
+        Tomcat.addServlet(context, "default", "org.apache.catalina.servlets.DefaultServlet");
+        context.addServletMappingDecoded("/", "default");
+        return this;
+    }
+
+    /** Adds a filter in front of {@code urlPattern}, as {@code @WebFilter} would. */
+    TomcatTestServer filter(String name, Filter filter, String urlPattern) {
+        FilterDef def = new FilterDef();
+        def.setFilterName(name);
+        def.setFilter(filter);
+        context.addFilterDef(def);
+        FilterMap map = new FilterMap();
+        map.setFilterName(name);
+        map.addURLPatternDecoded(urlPattern);
+        context.addFilterMap(map);
         return this;
     }
 

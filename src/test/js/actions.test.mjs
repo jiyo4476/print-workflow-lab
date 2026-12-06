@@ -189,6 +189,40 @@ describe('dashboard actions', () => {
     assert.equal(page.main().querySelectorAll('.document-row').length, 2);
   });
 
+  it('aQueueNameWithAQuoteKeepsItsFocusAndTheRefreshing', () => {
+    // Queue names come from workflow YAML; one with " used to throw from a built selector and
+    // stop the page refreshing (review 7, L2).
+    const running = { ...failedJob, state: 'PROCESSING', errorMessage: null };
+    const page = openJob(running);
+    const odd = { id: 2, jobId: 'job-1', sequence: 2, queue: 'a"b]\\', properties: {} };
+    page.timers.run();
+    page.answer({ ...running, documentCount: 2 }, [documents[0], odd]);
+    const tab = () => [...page.main().querySelectorAll('.queue-tab')]
+      .find((t) => t.getAttribute('data-queue') === odd.queue);
+    tab().focus();
+    tab().click();
+
+    page.timers.run();
+    page.answer({ ...running, documentCount: 3 }, [documents[0], odd, { ...odd, id: 3 }]);
+
+    assert.equal(page.window.document.activeElement, tab());
+    assert.equal(tab().getAttribute('aria-pressed'), 'true');
+    assert.equal(page.timers.pending.size, 1, 'the page keeps refreshing');
+  });
+
+  it('aViewThatThrowsOnRefreshDoesNotStopTheRefreshing', () => {
+    const running = { ...failedJob, state: 'PROCESSING', errorMessage: null };
+    const page = openJob(running);
+    page.window.PrintLab.DocumentsView.prototype.refresh = () => {
+      throw new Error('view broke');
+    };
+
+    page.timers.run();
+    assert.throws(() => page.answer({ ...running, documentCount: 1 }, documents), /view broke/);
+
+    assert.equal(page.timers.pending.size, 1, 'the next refresh is still scheduled');
+  });
+
   it('anUnfinishedJobRefreshesAndKeepsItsPageWhenARefreshFails', () => {
     const page = openJob({ ...failedJob, state: 'PROCESSING', errorMessage: null });
     assert.equal(page.timers.pending.size, 1);

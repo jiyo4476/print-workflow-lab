@@ -24,6 +24,27 @@ public final class Ebcdic {
     private Ebcdic() {
     }
 
+    /**
+     * Quotes text decoded from a file and escapes anything that isn't printable ASCII: a quote or
+     * backslash gets a backslash before it, and any other character becomes a Java-style Unicode
+     * escape (backslash, {@code u}, four hex digits). File bytes then never reach a terminal, a log
+     * or an error message raw: an ESC can't change the screen's colors, and a line feed can't forge
+     * a log line. Use it for every name or value read from a file that goes into a message.
+     */
+    public static String quote(String text) {
+        StringBuilder quoted = new StringBuilder("\"");
+        for (char c : text.toCharArray()) {
+            if (c == '"' || c == '\\') {
+                quoted.append('\\').append(c);
+            } else if (c >= 0x20 && c < 0x7F) {
+                quoted.append(c);
+            } else {
+                quoted.append(String.format(Locale.ROOT, "\\u%04X", (int) c));
+            }
+        }
+        return quoted.append('"').toString();
+    }
+
     public static String decode(byte[] bytes) {
         return decode(bytes, 0, bytes.length, IBM037);
     }

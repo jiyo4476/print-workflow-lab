@@ -14,6 +14,12 @@ public final class IndexErrors {
     /** The document property that holds the problems. */
     public static final String PROPERTY = "indexError";
 
+    /**
+     * The longest value the database stores whole (its {@code prop_value} column); a longer one
+     * is cut short when saved, so a document indexed with it is marked.
+     */
+    public static final int MAX_VALUE_LENGTH = 2000;
+
     private IndexErrors() {
     }
 
@@ -32,6 +38,23 @@ public final class IndexErrors {
                 .toList();
         if (!missing.isEmpty()) {
             mark(properties, "missing: " + String.join(", ", missing));
+        }
+    }
+
+    /**
+     * Marks the document {@code too long: a (2100 characters), ...} for each value longer than
+     * {@link #MAX_VALUE_LENGTH}, so routing can send it to an exception queue instead of
+     * indexing it under a value the database will cut short. The value itself is kept whole for
+     * the document's own output. Does nothing if no value is too long.
+     */
+    static void markTooLong(Map<String, String> properties) {
+        List<String> tooLong = properties.entrySet().stream()
+                .filter(e -> !e.getKey().equals(PROPERTY))
+                .filter(e -> e.getValue() != null && e.getValue().length() > MAX_VALUE_LENGTH)
+                .map(e -> e.getKey() + " (" + e.getValue().length() + " characters)")
+                .toList();
+        if (!tooLong.isEmpty()) {
+            mark(properties, "too long: " + String.join(", ", tooLong));
         }
     }
 }

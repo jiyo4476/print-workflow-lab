@@ -14,6 +14,7 @@ import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.regex.Pattern;
 import java.util.stream.Stream;
 
 /**
@@ -33,6 +34,10 @@ import java.util.stream.Stream;
  * {@code file}, are reserved, and so is {@code inputSequence}, the last column: a document
  * property with one of those names fails the job rather than being silently replaced.
  *
+ * <p>A value or column name a spreadsheet would run as a formula ({@code =1+2}, {@code @SUM(A1)})
+ * is written with a leading {@code '}, quoted; plain numbers such as {@code -12.50} are not
+ * changed (see {@link #csv(String)}).
+ *
  * <p>Reserved names and queue names are checked before anything is copied, so a bad document
  * leaves no partial output. If {@code <jobId>/} already exists, it's left over from an earlier
  * run of this same job that didn't finish (a retry, say), and it's replaced, so the output never
@@ -49,6 +54,9 @@ public final class WriteOutputStep implements Step {
      * missing column. Reserved like the others.
      */
     static final String INPUT_SEQUENCE = "inputSequence";
+
+    /** The job's document properties file, written in {@code <jobId>/} next to the queues. */
+    static final String CSV_NAME = "documents.csv";
 
     private static final List<String> RESERVED_NAMES =
             List.of("position", "sequence", "file", INPUT_SEQUENCE);
@@ -67,7 +75,9 @@ public final class WriteOutputStep implements Step {
 
     @Override
     public void execute(Job job) throws IOException, InterruptedException {
-        // Checked before anything is copied, so a failed job leaves no partial output.
+        // Checked before anything is copied, so a failed job leaves no partial output. Queues
+        // are checked here too, not only by RouteDocuments: a reprint's come from the database.
+        List<String> queues = new ArrayList<>();
         for (Document doc : job.documents()) {
             for (String reserved : RESERVED_NAMES) {
                 if (doc.properties().containsKey(reserved)) {
@@ -79,9 +89,10 @@ public final class WriteOutputStep implements Step {
             }
             String queue = doc.property(RouteDocumentsStep.QUEUE);
             if (queue != null) {
-                RouteDocumentsStep.checkQueueName(queue);
+                queues.add(RouteDocumentsStep.checkQueueName(queue));
             }
         }
+        RouteDocumentsStep.checkQueuesDiffer(queues);
         Path jobOut = outputDir.resolve(job.id());
         deleteRecursively(jobOut);
         Files.createDirectories(jobOut);
@@ -118,7 +129,7 @@ public final class WriteOutputStep implements Step {
             }
             lines.add(String.join(",", row));
         }
-        Files.write(jobOut.resolve("documents.csv"), lines);
+        Files.write(jobOut.resolve(CSV_NAME), lines);
         job.properties().put("outputDir", jobOut.toString());
     }
 
@@ -145,12 +156,33 @@ public final class WriteOutputStep implements Step {
         return dot <= 0 ? "" : name.substring(dot).toLowerCase(java.util.Locale.ROOT);
     }
 
-    /** Quotes a CSV field when it contains a comma, quote, or line break (RFC 4180). */
+    /** A plain signed or unsigned decimal number, which a spreadsheet reads as a number. */
+    private static final Pattern PLAIN_NUMBER =
+            Pattern.compile("[+-]?\\d+(\\.\\d+)?");
+
+    /**
+     * One CSV field. Values come from the print file (PDF text, AFP TLEs, DPM entries), so a
+     * field a spreadsheet would run as a formula (one starting with {@code =}, {@code +},
+     * {@code -}, {@code @}, tab or CR) gets a leading {@code '} and is quoted (OWASP's CSV
+     * injection advice). A plain number such as {@code -12.50} is left alone: a spreadsheet reads
+     * it as that number, not a formula. Otherwise a field is quoted when it contains a comma,
+     * quote, or line break (RFC 4180).
+     */
     static String csv(String value) {
+        if (startsFormula(value)) {
+            return "\"'" + value.replace("\"", "\"\"") + "\"";
+        }
         if (value.contains(",") || value.contains("\"") || value.contains("\n")
                 || value.contains("\r")) {
             return "\"" + value.replace("\"", "\"\"") + "\"";
         }
         return value;
+    }
+
+    private static boolean startsFormula(String value) {
+        if (value.isEmpty() || "=+-@\t\r".indexOf(value.charAt(0)) < 0) {
+            return false;
+        }
+        return !PLAIN_NUMBER.matcher(value).matches();
     }
 }

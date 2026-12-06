@@ -49,8 +49,12 @@ import org.apache.pdfbox.pdmodel.font.Standard14Fonts;
  */
 public final class MarkReprintStep implements Step {
 
-    /** The document property set once its pages carry the mark. */
-    static final String MARKED = "reprintMarked";
+    /**
+     * The document property set once its pages carry the mark. {@code ReprintService} leaves it
+     * out of a child's copied properties, so a value from the file (a TLE or DPM key of that
+     * name) can't stop the mark.
+     */
+    public static final String MARKED = "reprintMarked";
     /** The job property a reprint records the job it reprints under. */
     static final String PARENT = "parentJobId";
 

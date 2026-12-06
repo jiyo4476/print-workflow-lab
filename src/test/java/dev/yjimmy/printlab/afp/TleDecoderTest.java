@@ -55,7 +55,18 @@ public class TleDecoderTest {
         IllegalArgumentException e = assertThrows(IllegalArgumentException.class,
                 () -> TleDecoder.decode(data, Ebcdic.IBM037));
 
-        assertThat(e.getMessage()).contains("'zip'").contains("value");
+        assertThat(e.getMessage()).contains("\"zip\"").contains("value");
+    }
+
+    @Test
+    public void controlCharactersInANameAreEscapedInTheMessage() {
+        byte[] data = triplet(0x02, concat(bytes(0x0B, 0x00), Ebcdic.encode("a\u001B\nb")));
+
+        IllegalArgumentException e = assertThrows(IllegalArgumentException.class,
+                () -> TleDecoder.decode(data, Ebcdic.IBM037));
+
+        assertThat(e.getMessage()).contains("\"a\\u001B\\u000Ab\"")
+                .doesNotContain("\u001B").doesNotContain("\n");
     }
 
     @Test

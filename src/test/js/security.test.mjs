@@ -63,4 +63,59 @@ describe('template safety', () => {
     }
     assert.match(views[0].el.textContent, /<img src=x/);
   });
+
+  // Review 7, test gap 1: the search, reprint bar, job actions and health views, and a
+  // document row's checkbox, which puts the document id in attributes.
+  it('actionSearchAndHealthViewsRenderValuesAsText', () => {
+    const window = loadDashboard();
+    const { Backbone, PrintLab } = window;
+    const selection = new Backbone.Model({ ids: [HOSTILE], jobId: HOSTILE });
+    const actionState = new Backbone.Model({
+      message: HOSTILE, error: HOSTILE, stale: HOSTILE,
+    });
+    const reprintState = new Backbone.Model({ errorFrom: 'reprint', error: HOSTILE });
+    const docs = new PrintLab.DocumentCollection([{ id: HOSTILE, jobId: HOSTILE, queue: HOSTILE,
+      properties: { name: HOSTILE, accountNumber: HOSTILE, zip: HOSTILE } }]);
+
+    const cases = [
+      ['SearchView', new PrintLab.SearchView({
+        model: new PrintLab.SearchPage({ criteria: { property: HOSTILE, value: HOSTILE },
+          total: 1 }),
+        documents: docs, selection, actionState,
+      })],
+      ['SearchView with an error', new PrintLab.SearchView({
+        model: new PrintLab.SearchPage({ criteria: { queue: HOSTILE }, error: HOSTILE }),
+        documents: docs,
+      })],
+      ['ReprintBarView', new PrintLab.ReprintBarView({
+        model: reprintState, selection, manyJobs: true,
+      })],
+      ['JobActionsView', new PrintLab.JobActionsView({
+        model: actionState, job: new PrintLab.Job({ id: HOSTILE, state: 'ERROR' }),
+      })],
+      ['HealthView', new PrintLab.HealthView({
+        model: new PrintLab.HealthModel({ status: HOSTILE }),
+      })],
+      ['DocumentListView', new PrintLab.DocumentListView({
+        collection: docs, selection: new Backbone.Model({ ids: [], jobId: null }), actionState,
+      })],
+    ];
+    for (const [name, view] of cases) {
+      view.render();
+      assert.equal(view.el.querySelector('img'), null, name);
+      assert.equal(window.pwned, undefined, name);
+    }
+
+    const text = (name) => cases.find(([n]) => n === name)[1].el.textContent;
+    assert.match(text('ReprintBarView'), /job <img src=x/, 'the job id in the note is text');
+    assert.match(text('JobActionsView'), /<img src=x/);
+    assert.match(text('HealthView'), /API: <img src=x/);
+    assert.match(text('SearchView with an error'), /<img src=x/);
+    const search = cases[0][1].el;
+    assert.equal(search.querySelector('input[name="value"]').value, HOSTILE,
+      'the search value is an attribute value, not markup');
+    const box = cases.at(-1)[1].el.querySelector('.select-document');
+    assert.equal(box.getAttribute('value'), HOSTILE);
+    assert.match(box.getAttribute('aria-label'), /<img src=x/);
+  });
 });

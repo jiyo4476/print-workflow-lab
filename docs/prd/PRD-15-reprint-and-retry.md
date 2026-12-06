@@ -43,6 +43,10 @@ run is the headline of the demo.
 - **FR-1** Reprint takes document ids and creates a new job with exactly those documents, run
   through `workflows/reprint.yaml`, which adds a "REPRINT" marker and skips presort.
 - **FR-2** The child job records its parent job id; the original job is unchanged.
+- **FR-2a** The child's documents copy the originals' properties except `reprintMarked`, so every
+  reprinted document is marked even if the file carried a TLE (or DPM key) of that name
+  ([Q-24](../OPEN_QUESTIONS.md#q-24--property-names-the-app-sets-itself)). A job ticket can't
+  set `parentJobId`.
 - **FR-3** If any id is unknown, the whole request fails; nothing is partially reprinted.
 - **FR-3a** All documents in a request must come from one job. A request mixing jobs is a 400
   whose message names the jobs involved, and nothing is reprinted
@@ -138,15 +142,18 @@ As built. Names that differ from the first draft of this plan are noted.
   - reprint: `reprintMakesAChildJobWithOnlyTheSelectedDocuments`, `reprintLeavesTheOriginalJobUnchanged`,
     `reprintWithAnUnknownIdFailsTheWholeRequest`, `reprintAcrossJobsIsRefusedAndNamesTheJobs`,
     `reprintWithNoDocumentsOrBadBodyIs400`, `reprintOfADocumentWithoutAFileIs409`,
-    `reprintThatCannotBeQueuedLeavesNoChildJob`
+    `reprintThatCannotBeQueuedLeavesNoChildJob`, `reprintedChildJobIsReadableAtOnce`
   - retry: `retryOfUnknownJobReturns404`, `retryOfCompletedJobIsRejected`,
     `retryRunsFromTheFailedStepAndRecordsIt`, `retryPassesTheDeviceToTheRunner`,
     `doubleSubmitRetryDoesNotRunTwice`, `retryMovesTheInputBackFromTheErrorFolder`,
     `retryWithTheInputGoneIsRefused`, `retryFromAStepThatCannotRunAgainIsRefusedAndMovesNothing`
   - not yet: a reprint double-submit test (plan PR 17)
 - Device thread: `WorkflowContextListenerTest.failedJobIsRetriedThroughTheApiOnTheDeviceThread`,
-  `reprintRunsThroughTheReprintWorkflowOnTheDeviceThread`, `reprintIsUnavailableWithoutAReprintWorkflow`
-- `InputDevicesTest.retryOnAnUnknownDeviceIsRefusedBeforeAnythingRuns`
+  `reprintRunsThroughTheReprintWorkflowOnTheDeviceThread`, `reprintIsUnavailableWithoutAReprintWorkflow`,
+  `retryFromAStepThatCannotRunAgainIs409AndLeavesTheErrorFolder`
+- `InputDevicesTest.retryOnAnUnknownDeviceIsRefusedBeforeAnythingRuns`,
+  `retryFromAStepThatCannotRunAgainIsRefusedBeforeItIsQueued`,
+  `aRetryRunsItsDoneCallbackOnceTheJobHasFinished`
 - `WriteOutputStepTest.rerunReplacesAnEarlierRunsPartialOutput`
 - Workflow: `ReprintWorkflowTest.reprintedPdfHasReprintMarkerOnEveryPage`,
   `ReprintWorkflowTest.reprintedAfpHasReprintTleAndMarkOnEveryPage`
@@ -176,6 +183,10 @@ Decisions for this PR are tracked in [`docs/OPEN_QUESTIONS.md`](../OPEN_QUESTION
 - **Decided (Q-07):** AFP reprints get a `Reprint` TLE plus a separate "REPRINT" text object on
   each page (FR-9 to FR-13). Marking with a page overlay is the planned follow-up,
   [PRD-21](PRD-21-afp-reprint-overlay.md).
+- **Decided (Q-24):** a security review found that an AFP TLE named `reprintMarked` made a
+  reprint go out unmarked (FR-2a). `ReprintService` now drops that property from the child.
+  Refusing TLE names that collide with app-set document properties in `SplitAfp` itself is a
+  follow-up.
 - Viewers substitute fonts they don't have; if the mark renders in an unexpected font, record
   what the viewer shows. The position and content are what matter.
 

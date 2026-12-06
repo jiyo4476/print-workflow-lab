@@ -45,8 +45,8 @@ public final class DocumentRepository {
                 INSERT INTO documents (job_id, doc_sequence, input_sequence, format, queue,
                     file_path) VALUES (?, ?, ?, ?, ?, ?)""", new String[] {"id"});
                 PreparedStatement insertProperty = c.prepareStatement(
-                        "INSERT INTO document_properties (document_id, prop_name, prop_value)"
-                                + " VALUES (?, ?, ?)")) {
+                        "INSERT INTO document_properties (document_id, prop_name, prop_value,"
+                                + " prop_order) VALUES (?, ?, ?, ?)")) {
             for (int from = 0; from < documents.size(); from += INSERT_CHUNK) {
                 insert(insert, insertProperty, jobId, documents.subList(from,
                         Math.min(documents.size(), from + INSERT_CHUNK)));
@@ -75,10 +75,12 @@ public final class DocumentRepository {
                     throw new SQLException("the database returned too few document ids");
                 }
                 long id = keys.getLong(1);
+                int order = 0;
                 for (Map.Entry<String, String> e : Columns.fit(d.properties()).entrySet()) {
                     insertProperty.setLong(1, id);
                     insertProperty.setString(2, e.getKey());
                     insertProperty.setString(3, e.getValue());
+                    insertProperty.setInt(4, order++);
                     insertProperty.addBatch();
                     anyProperty = true;
                 }
@@ -246,7 +248,7 @@ public final class DocumentRepository {
             try (PreparedStatement ps = c.prepareStatement(
                     "SELECT document_id, prop_name, prop_value FROM document_properties"
                             + " WHERE document_id IN (" + marks + ")"
-                            + " ORDER BY document_id, prop_name")) {
+                            + " ORDER BY document_id, prop_order, prop_name")) {
                 for (int i = 0; i < chunk.size(); i++) {
                     ps.setLong(i + 1, chunk.get(i));
                 }

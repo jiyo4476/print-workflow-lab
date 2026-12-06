@@ -237,6 +237,9 @@ button:disabled { opacity: 0.5; cursor: default; }
 .structure-tree, .structure-tree ul { list-style: none; margin: 0; padding-left: 20px; }
 .structure-tree { padding-left: 0; font-family: ui-monospace, Consolas, monospace; font-size: 13px; }
 .node-detail { color: var(--muted); }
+.structure-level .structure-level { padding-left: 20px; }
+.structure-level .structure-tree { padding-left: 0; }
+.show-more-line { margin: 2px 0 4px; }
 .structure-tree .toggle { min-width: 24px; min-height: 24px; padding: 0 6px; margin: 1px 4px 1px 0; }
 
 @media (max-width: 640px) {

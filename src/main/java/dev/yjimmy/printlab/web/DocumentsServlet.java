@@ -18,6 +18,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
+import java.util.concurrent.Semaphore;
 import java.util.regex.Pattern;
 
 /**
@@ -27,7 +28,9 @@ import java.util.regex.Pattern;
  *       newest job first, with {@code X-Total-Count}. Needs {@code property} (with its
  *       {@code value}) or {@code queue}.</li>
  *   <li>{@code GET /api/documents/{id}/file}: the document's PDF or AFP file</li>
- *   <li>{@code GET /api/documents/{id}/structure}: the file's structure as JSON</li>
+ *   <li>{@code GET /api/documents/{id}/structure}: the file's structure as JSON; at most
+ *       {@value #MAX_STRUCTURE_PARSES} are parsed at once, and a request beyond that gets a 503
+ *       with {@code Retry-After}</li>
  * </ul>
  */
 @WebServlet(name = "documents", urlPatterns = "/api/documents/*")
@@ -36,6 +39,43 @@ public class DocumentsServlet extends JsonServlet {
     static final int DEFAULT_LIMIT = 50;
     static final int MAX_LIMIT = 500;
     private static final Pattern IDEMPOTENCY_KEY = Pattern.compile("[\\x21-\\x7e]{1,255}");
+
+    /** Reads a file's structure for the response body: {@link DocumentStructure} in the app. */
+    @FunctionalInterface
+    interface StructureReader {
+        Object read(String format, Path file) throws IOException, InterruptedException;
+    }
+
+    /**
+     * How many structure requests are parsed at once. A parse runs on the request thread, and a
+     * hostile content stream can make one slow, so requests beyond this get a 503 at once rather
+     * than each holding one of Tomcat's worker threads.
+     */
+    static final int MAX_STRUCTURE_PARSES = 2;
+    /** Seconds a turned-away structure request is told to wait ({@code Retry-After}). */
+    static final int STRUCTURE_RETRY_AFTER_SECONDS = 5;
+
+    private final StructureReader structureReader;
+    private final Semaphore structureParses;
+
+    public DocumentsServlet() {
+        this(MAX_STRUCTURE_PARSES, DocumentsServlet::readStructure);
+    }
+
+    /** For tests: {@code maxParses} at once, read by {@code structureReader}. */
+    DocumentsServlet(int maxParses, StructureReader structureReader) {
+        this.structureReader = structureReader;
+        this.structureParses = new Semaphore(maxParses);
+    }
+
+    private static Object readStructure(String format, Path file) throws IOException {
+        return switch (format) {
+            case "afp" -> DocumentStructure.afp(file);
+            case "pdf" -> DocumentStructure.pdf(file);
+            default -> throw new ApiException(422,
+                    "there is no structure for a document of format '" + format + "'");
+        };
+    }
 
     @Override
     protected void doGet(HttpServletRequest req, HttpServletResponse resp) throws IOException {
@@ -143,7 +183,7 @@ public class DocumentsServlet extends JsonServlet {
         }
     }
 
-    private static void structure(HttpServletResponse resp, JdbcJobStore jobs, Path outputRoot,
+    private void structure(HttpServletResponse resp, JdbcJobStore jobs, Path outputRoot,
             long id) throws IOException {
         StoredDocument doc = document(jobs, id);
         Path file = locate(jobs, outputRoot, id);
@@ -152,12 +192,20 @@ public class DocumentsServlet extends JsonServlet {
             format = contentType(file).equals("application/pdf") ? "pdf"
                     : contentType(file).equals("application/afp") ? "afp" : "";
         }
-        Object body = switch (format) {
-            case "afp" -> DocumentStructure.afp(file);
-            case "pdf" -> DocumentStructure.pdf(file);
-            default -> throw new ApiException(422,
-                    "there is no structure for a document of format '" + format + "'");
-        };
+        if (!structureParses.tryAcquire()) {
+            resp.setHeader("Retry-After", String.valueOf(STRUCTURE_RETRY_AFTER_SECONDS));
+            throw new ApiException(503, "the server is already reading as many document"
+                    + " structures as it reads at once; try again in a few seconds");
+        }
+        Object body;
+        try {
+            body = structureReader.read(format, file);
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            throw new ApiException(503, "the server is stopping");
+        } finally {
+            structureParses.release();
+        }
         writeJson(resp, 200, body);
     }
 

@@ -66,6 +66,14 @@ public class PdfObjectTest {
     }
 
     @Test
+    public void wholeRealsHaveAWholeIntValueFractionsAndOverflowsDont() {
+        assertEquals("32.0", 32, new PdfNumber(new BigDecimal("32.0"), true).wholeIntValue().getAsInt());
+        assertEquals("an int", -7, PdfNumber.of(-7).wholeIntValue().getAsInt());
+        assertThat(new PdfNumber(new BigDecimal("0.5"), true).wholeIntValue()).as("0.5").isEmpty();
+        assertThat(PdfNumber.of(1L << 31).wholeIntValue()).as("past an int").isEmpty();
+    }
+
+    @Test
     public void constructorsRejectWhatPdfCantHold() {
         assertThrows(IllegalArgumentException.class, () -> new PdfReference(-1, 0));
         assertThrows(IllegalArgumentException.class, () -> new PdfReference(1, -1));

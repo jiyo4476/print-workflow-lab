@@ -10,6 +10,9 @@ import dev.yjimmy.printlab.workflow.Document;
 import dev.yjimmy.printlab.workflow.Job;
 import dev.yjimmy.printlab.workflow.Phase;
 import dev.yjimmy.printlab.workflow.JobState;
+import dev.yjimmy.printlab.workflow.JobSummary;
+import dev.yjimmy.printlab.workflow.JobSummaryWriter;
+import dev.yjimmy.printlab.workflow.WorkRootLock;
 import java.io.IOException;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
@@ -71,7 +74,8 @@ public class WorkflowContextListenerTest {
         WorkflowContextListener listener = new WorkflowContextListener(Map.of(
                 "PRINTLAB_HOME", home.toString(),
                 "PRINTLAB_DB_URL", db.url(),
-                "PRINTLAB_DB_USER", "sa")::get, job -> jobDone.countDown());
+                "PRINTLAB_DB_USER", TestDatabases.user(),
+                "PRINTLAB_DB_PASSWORD", TestDatabases.password())::get, job -> jobDone.countDown());
         server = new TomcatTestServer(folder.getRoot().toPath())
                 .listener(listener)
                 .servlet("jobs", new JobsServlet(), "/api/jobs/*")
@@ -97,7 +101,8 @@ public class WorkflowContextListenerTest {
         WorkflowContextListener listener = new WorkflowContextListener(Map.of(
                 "PRINTLAB_HOME", home.toString(),
                 "PRINTLAB_DB_URL", db.url(),
-                "PRINTLAB_DB_USER", "sa")::get, done::add);
+                "PRINTLAB_DB_USER", TestDatabases.user(),
+                "PRINTLAB_DB_PASSWORD", TestDatabases.password())::get, done::add);
         server = new TomcatTestServer(folder.getRoot().toPath())
                 .listener(listener)
                 .servlet("jobs", new JobsServlet(), "/api/jobs/*")
@@ -126,6 +131,47 @@ public class WorkflowContextListenerTest {
         assertThat(job.get("properties").get("statementNumber").asText()).isEqualTo("7");
         assertThat(job.get("steps").toString()).contains("RETRIED");
         assertThat(Files.exists(home.resolve("error").resolve(id))).isFalse();
+    }
+
+    @Test
+    public void retryFromAStepThatCannotRunAgainIs409AndLeavesTheErrorFolder() throws Exception {
+        Path home = folder.newFolder("home").toPath();
+        writeDevices(home, "*.txt");
+        Files.writeString(home.resolve("workflows").resolve("ok.yaml"), """
+                name: ok
+                description: A step a retry can't start at
+                phases:
+                  prepare:
+                    - name: rename
+                      type: MapProperties
+                      params:
+                        rename: { a: b }
+                """);
+        Database db = TestDatabases.fresh();
+        Path errorFolder = Files.createDirectories(home.resolve("error").resolve("failed1"));
+        Files.writeString(errorFolder.resolve("statement.txt"), "x");
+        Files.writeString(errorFolder.resolve("error.txt"), "boom");
+        Path workDir = home.resolve("work").resolve("failed1");
+        new JdbcJobStore(db, Clock.systemUTC()).save(Job.restore("failed1",
+                workDir.resolve("statement.txt"), workDir,
+                Map.of("inputFileName", "statement.txt", "inputDevice", "statements"), List.of(),
+                List.of(), JobState.ERROR, Phase.PREPARE, "rename", "boom"));
+        WorkflowContextListener listener = new WorkflowContextListener(Map.of(
+                "PRINTLAB_HOME", home.toString(),
+                "PRINTLAB_DB_URL", db.url(),
+                "PRINTLAB_DB_USER", "sa")::get, job -> { });
+        server = new TomcatTestServer(folder.getRoot().toPath())
+                .listener(listener)
+                .servlet("jobs", new JobsServlet(), "/api/jobs/*")
+                .start();
+
+        var response = post("/api/jobs/failed1/retry", "");
+
+        assertThat(response.statusCode()).isEqualTo(409);
+        assertThat(response.body()).contains("step 'rename' cannot be run again on its own");
+        assertThat(errorFolder.resolve("statement.txt")).as("input still in error/").exists();
+        assertThat(errorFolder.resolve("error.txt")).as("error folder kept").exists();
+        assertThat(workDir.resolve("statement.txt")).doesNotExist();
     }
 
     @Test
@@ -159,7 +205,8 @@ public class WorkflowContextListenerTest {
         WorkflowContextListener listener = new WorkflowContextListener(Map.of(
                 "PRINTLAB_HOME", home.toString(),
                 "PRINTLAB_DB_URL", db.url(),
-                "PRINTLAB_DB_USER", "sa")::get, done::add);
+                "PRINTLAB_DB_USER", TestDatabases.user(),
+                "PRINTLAB_DB_PASSWORD", TestDatabases.password())::get, done::add);
         server = new TomcatTestServer(folder.getRoot().toPath())
                 .listener(listener)
                 .servlet("jobs", new JobsServlet(), "/api/jobs/*")
@@ -186,7 +233,8 @@ public class WorkflowContextListenerTest {
         WorkflowContextListener listener = new WorkflowContextListener(Map.of(
                 "PRINTLAB_HOME", home.toString(),
                 "PRINTLAB_DB_URL", db.url(),
-                "PRINTLAB_DB_USER", "sa")::get, job -> { });
+                "PRINTLAB_DB_USER", TestDatabases.user(),
+                "PRINTLAB_DB_PASSWORD", TestDatabases.password())::get, job -> { });
         server = new TomcatTestServer(folder.getRoot().toPath())
                 .listener(listener)
                 .servlet("documents", new DocumentsServlet(), "/api/documents/*")
@@ -213,6 +261,83 @@ public class WorkflowContextListenerTest {
 
         assertThat(response.statusCode()).isEqualTo(503);
         assertThat(response.body()).contains("PRINTLAB_DB_URL");
+    }
+
+    @Test
+    public void withADatabaseAJobLeftUnfinishedIsFailedAtStartup() throws Exception {
+        Path home = folder.newFolder("home").toPath();
+        Database db = TestDatabases.fresh();
+        JdbcJobStore jobs = new JdbcJobStore(db, Clock.systemUTC());
+        Path dir = leftUnfinished(home);
+        jobs.save(Job.restore("j1", dir.resolve("run.pdf"), dir,
+                Map.of("inputFileName", "run.pdf"), List.of(), List.of(), JobState.PROCESSING,
+                Phase.PREPARE, "split", null));
+        WorkflowContextListener listener = new WorkflowContextListener(Map.of(
+                "PRINTLAB_HOME", home.toString(),
+                "PRINTLAB_DB_URL", db.url(),
+                "PRINTLAB_DB_USER", "sa")::get, job -> { });
+
+        server = new TomcatTestServer(folder.getRoot().toPath()).listener(listener).start();
+
+        assertThat(jobs.findJob("j1").orElseThrow().summary().state()).isEqualTo(JobState.ERROR);
+        assertThat(home.resolve("error").resolve("j1").resolve("run.pdf")).exists();
+    }
+
+    @Test
+    public void withoutADatabaseAJobLeftUnfinishedIsFailedAtStartup() throws Exception {
+        Path home = folder.newFolder("home").toPath();
+        Path dir = leftUnfinished(home);
+        WorkflowContextListener listener = new WorkflowContextListener(
+                Map.of("PRINTLAB_HOME", home.toString())::get, job -> { });
+
+        server = new TomcatTestServer(folder.getRoot().toPath()).listener(listener).start();
+
+        JobSummary saved = JobSummaryWriter.read(dir.resolve(JobSummaryWriter.FILE_NAME));
+        assertThat(saved.state()).isEqualTo(JobState.ERROR);
+        assertThat(home.resolve("error").resolve("j1").resolve("run.pdf")).exists();
+    }
+
+    @Test
+    public void anUnfinishedJobIsLeftAloneWhileAnotherAppHoldsTheWorkFolder() throws Exception {
+        Path home = folder.newFolder("home").toPath();
+        Path dir = leftUnfinished(home);
+        WorkflowContextListener listener = new WorkflowContextListener(
+                Map.of("PRINTLAB_HOME", home.toString())::get, job -> { });
+
+        try (WorkRootLock other = WorkRootLock.tryAcquire(home.resolve("work"))) {
+            server = new TomcatTestServer(folder.getRoot().toPath()).listener(listener).start();
+
+            JobSummary saved = JobSummaryWriter.read(dir.resolve(JobSummaryWriter.FILE_NAME));
+            assertThat(saved.state()).isEqualTo(JobState.PROCESSING);
+            assertThat(dir.resolve("run.pdf")).exists();
+        }
+    }
+
+    @Test
+    public void stoppingTheAppReleasesTheWorkFolder() throws Exception {
+        Path home = folder.newFolder("home").toPath();
+        WorkflowContextListener listener = new WorkflowContextListener(
+                Map.of("PRINTLAB_HOME", home.toString())::get, job -> { });
+        server = new TomcatTestServer(folder.getRoot().toPath()).listener(listener).start();
+        assertThat(WorkRootLock.tryAcquire(home.resolve("work"))).isNull();
+
+        server.close();
+        server = null;
+
+        try (WorkRootLock lock = WorkRootLock.tryAcquire(home.resolve("work"))) {
+            assertThat(lock).isNotNull();
+        }
+    }
+
+    /** A job.json in {@code home/work/j1} as a killed app left it, with its input. */
+    private static Path leftUnfinished(Path home) throws IOException {
+        Path dir = Files.createDirectories(home.resolve("work").resolve("j1"));
+        Path input = Files.writeString(dir.resolve("run.pdf"), "x");
+        Job job = Job.restore("j1", input, dir, Map.of("inputFileName", "run.pdf"), List.of(),
+                List.of(),
+                JobState.PROCESSING, Phase.PREPARE, "split", null);
+        new JobSummaryWriter().write(job);
+        return dir;
     }
 
     /** Writes a devices file with one device on {@code hotfolder/}, and its workflow. */

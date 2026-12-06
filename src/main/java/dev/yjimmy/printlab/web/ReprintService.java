@@ -1,5 +1,6 @@
 package dev.yjimmy.printlab.web;
 
+import dev.yjimmy.printlab.steps.MarkReprintStep;
 import dev.yjimmy.printlab.store.DocumentSelection;
 import dev.yjimmy.printlab.store.JdbcJobStore;
 import dev.yjimmy.printlab.store.ReprintKey;
@@ -15,8 +16,10 @@ import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.util.ArrayList;
 import java.util.HexFormat;
+import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import java.util.stream.Collectors;
@@ -136,7 +139,7 @@ final class ReprintService {
             Path copy = workDir.resolve(String.format("%05d", sequence) + extension(source));
             Files.copy(source, copy);
             Document original = docs.get(i).document();
-            job.documents().add(new Document(sequence, copy, original.properties(), sequence));
+            job.documents().add(new Document(sequence, copy, childProperties(original), sequence));
         }
         if (key == null) {
             jobs.save(job);
@@ -150,6 +153,19 @@ final class ReprintService {
             jobs.deleteJob(childId);
             throw new ApiException(503, e.getMessage());
         }
+    }
+
+    /**
+     * The original's properties, without {@link MarkReprintStep#MARKED}. The child's pages are
+     * not marked yet, whatever the original says: the property may have come from the file (a
+     * TLE of that name), and it would make MarkReprint skip the document, so the reprint would
+     * go out looking like the original. Reprinting a reprint marks it again, which is the safe
+     * way round.
+     */
+    private static Map<String, String> childProperties(Document original) {
+        Map<String, String> properties = new LinkedHashMap<>(original.properties());
+        properties.remove(MarkReprintStep.MARKED);
+        return properties;
     }
 
     /** The folder and its files; a reprint's work folder has no subfolders before it runs. */

@@ -5,16 +5,11 @@ import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertThrows;
 import static org.junit.Assert.assertTrue;
 
-import com.google.zxing.BinaryBitmap;
-import com.google.zxing.RGBLuminanceSource;
-import com.google.zxing.Result;
-import com.google.zxing.common.HybridBinarizer;
-import com.google.zxing.datamatrix.DataMatrixReader;
+import dev.yjimmy.printlab.testsupport.Barcodes;
 import dev.yjimmy.printlab.testsupport.TestJobs;
 import dev.yjimmy.printlab.workflow.Document;
 import dev.yjimmy.printlab.workflow.Job;
 import dev.yjimmy.printlab.workflow.WorkflowDefinition;
-import java.awt.image.BufferedImage;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -31,7 +26,6 @@ import org.apache.pdfbox.pdmodel.PDPageContentStream;
 import org.apache.pdfbox.pdmodel.common.PDRectangle;
 import org.apache.pdfbox.pdmodel.font.PDType1Font;
 import org.apache.pdfbox.pdmodel.font.Standard14Fonts;
-import org.apache.pdfbox.rendering.PDFRenderer;
 import org.apache.pdfbox.text.PDFTextStripper;
 import org.junit.Before;
 import org.junit.Rule;
@@ -97,6 +91,24 @@ public class AddBarcodeStepTest {
         assertEquals("test0001|1|2|3|1111", decode(job.documents().get(0).file(), 1));
         assertEquals("test0001|1|3|3|1111", decode(job.documents().get(0).file(), 2));
         assertEquals("test0001|2|1|1|2222", decode(job.documents().get(1).file(), 0));
+    }
+
+    @Test
+    public void queuePositionNumbersEachQueueFromOneWithNoGaps() throws Exception {
+        String[] queues = {"standard", "exceptions", "standard", "standard", "exceptions"};
+        for (int i = 0; i < queues.length; i++) {
+            job.documents().add(new Document(i + 1, pdf("q" + i + ".pdf", 1, null),
+                    Map.of("queue", queues[i]), i + 1));
+        }
+
+        stamp("${queue}|${queuePosition}|${sequence}", X, Y, SIZE);
+
+        List<String> decoded = new ArrayList<>();
+        for (Document doc : job.documents()) {
+            decoded.add(decode(doc.file(), 0));
+        }
+        assertThat(decoded).containsExactly("standard|1|1", "exceptions|1|2", "standard|2|3",
+                "standard|3|4", "exceptions|2|5");
     }
 
     @Test
@@ -340,46 +352,8 @@ public class AddBarcodeStepTest {
         }
         return new Drawn(rects, usesImage);
     }
-
-    /**
-     * Renders the page at 300 dpi and decodes the symbol inside the box. The crop is the dark
-     * pixels' bounds plus a two-module quiet zone: a symbol smaller than its box, cropped to the
-     * whole box, left lopsided white space around it, and ZXing's detector missed it there.
-     */
     private static String decode(Path file, int pageIndex) throws Exception {
-        try (PDDocument pdf = org.apache.pdfbox.Loader.loadPDF(file.toFile())) {
-            BufferedImage page = new PDFRenderer(pdf).renderImageWithDPI(pageIndex, 300);
-            double scale = 300.0 / 72;
-            int boxLeft = (int) Math.round(X * scale);
-            int boxTop = (int) Math.round(Y * scale);
-            int boxSide = (int) Math.round(SIZE * scale);
-            int minX = Integer.MAX_VALUE;
-            int minY = Integer.MAX_VALUE;
-            int maxX = -1;
-            int maxY = -1;
-            for (int y = boxTop; y < boxTop + boxSide; y++) {
-                for (int x = boxLeft; x < boxLeft + boxSide; x++) {
-                    if ((page.getRGB(x, y) & 0xFF) < 128) {
-                        minX = Math.min(minX, x);
-                        minY = Math.min(minY, y);
-                        maxX = Math.max(maxX, x);
-                        maxY = Math.max(maxY, y);
-                    }
-                }
-            }
-            if (maxX < 0) {
-                throw new AssertionError("no dark pixels in the barcode box");
-            }
-            int quietZone = 24; // about two modules at this size and resolution
-            int left = minX - quietZone;
-            int top = minY - quietZone;
-            int width = maxX - minX + 1 + 2 * quietZone;
-            int height = maxY - minY + 1 + 2 * quietZone;
-            int[] pixels = page.getRGB(left, top, width, height, null, 0, width);
-            Result result = new DataMatrixReader().decode(new BinaryBitmap(
-                    new HybridBinarizer(new RGBLuminanceSource(width, height, pixels))));
-            return result.getText();
-        }
+        return Barcodes.decode(file, pageIndex, X, Y, SIZE);
     }
 
     private static List<Integer> numbers(Object value) {
