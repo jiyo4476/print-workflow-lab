@@ -2,6 +2,7 @@ package dev.yjimmy.printlab.web;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import dev.yjimmy.printlab.store.Database;
 import dev.yjimmy.printlab.store.JdbcJobStore;
 import dev.yjimmy.printlab.testsupport.TestDatabases;
 import dev.yjimmy.printlab.testsupport.TickingClock;
@@ -12,6 +13,10 @@ import dev.yjimmy.printlab.workflow.Phase;
 import dev.yjimmy.printlab.workflow.StepOutcome;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.time.Clock;
+import java.time.Instant;
+import java.time.ZoneId;
+import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -113,6 +118,42 @@ public class StartupReconcilerTest {
             assertThat(step.outcome()).isEqualTo(StepOutcome.FAILED);
         });
         assertThat(work.resolve("blocked/in.pdf")).hasContent("x");
+    }
+
+    @Test
+    public void inputIsInTheErrorFolderBeforeTheJobIsSavedAsFailed() throws Exception {
+        // A failed job can be retried, and a retry takes the input from the work folder if it
+        // is still there. Moved first, it can't be taken away from a retry accepted in between.
+        Database db = TestDatabases.fresh();
+        Path work = folder.newFolder("work").toPath();
+        Path errors = folder.newFolder("error").toPath();
+        save(new JdbcJobStore(db, TickingClock.oneSecondTicks()), work, "running",
+                JobState.PROCESSING, "split", true, Map.of("inputDevice", "default"));
+        // The store reads its clock as it saves a job, so the clock sees where the input is then.
+        List<Boolean> inErrorFolderWhenSaved = new ArrayList<>();
+        Clock ticks = TickingClock.oneSecondTicks();
+        Clock watching = new Clock() {
+            @Override
+            public Instant instant() {
+                inErrorFolderWhenSaved.add(Files.exists(errors.resolve("running/in.pdf")));
+                return ticks.instant();
+            }
+
+            @Override
+            public ZoneId getZone() {
+                return ticks.getZone();
+            }
+
+            @Override
+            public Clock withZone(ZoneId zone) {
+                throw new UnsupportedOperationException();
+            }
+        };
+
+        new StartupReconciler(new JdbcJobStore(db, watching), work, errors,
+                TickingClock.oneSecondTicks()).run();
+
+        assertThat(inErrorFolderWhenSaved).as("saves of the failed job").containsExactly(true);
     }
 
     private static String message(JdbcJobStore jobs, String id) throws Exception {
