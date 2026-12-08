@@ -26,7 +26,8 @@ Use `./mvnw` (or `mvnw.cmd` on Windows); it downloads Maven on first use.
 ./mvnw -q exec:java -Dexec.args="generate-afp 50 run.afp --tle-names legacy" # ACCT_NO, ... TLEs
 ./mvnw -q exec:java                             # start the input devices in config/input-devices.yaml
 ./mvnw -q exec:java -Dexec.args="run workflows/statements.yaml"  # one device on ./hotfolder
-./mvnw package cargo:run [-Dtomcat.port=8095]   # WAR on Tomcat at http://localhost:8080/
+./mvnw package cargo:run                         # WAR on Tomcat at http://localhost:8080/
+./mvnw package cargo:run -Dtomcat.port=8095      # ...on http://localhost:8095/ if 8080 is taken
 
 npm ci && npm test                              # dashboard tests (Mocha + jsdom, Node >= 22)
 npx mocha --grep marionetteIsVersion4           # one dashboard test; passing a file path still
@@ -56,8 +57,10 @@ report's line total rounded *down* to two decimals, in its own commit.
   `when:` conditions) in its constructor, so bad config fails at startup, then runs them in
   order; a step whose `when:` is false for the job's properties is recorded as `SKIPPED`.
   `StepRegistry.create` prefixes a factory's `IllegalArgumentException` with the step name. It times each step with
-  the injected `Clock` into a `StepRecord` on the job and rewrites `work/<jobId>/job.json`
-  (`JobSummaryWriter`, atomic temp-file + move) as the first one starts and after each one; the
+  the injected `Clock` into a `StepRecord` on the job and saves the job as the first one starts
+  and after each one: by default (`FileJobStore`) it rewrites `work/<jobId>/job.json`
+  (`JobSummaryWriter`, atomic temp-file + move); with `PRINTLAB_DB_URL` set, `JdbcJobStore`
+  saves to PostgreSQL instead and no `job.json` is written. The
   saved `currentStep` is the step still to finish, never one that already ran (a restart fails the
   job there: `StartupReconciler` with a database, `FileStartupReconciler` reading
   `work/*/job.json` without one, both only while the app holds `WorkRootLock`,

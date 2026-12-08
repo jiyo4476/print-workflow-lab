@@ -26,15 +26,18 @@ Use `./mvnw` (or `mvnw.cmd` on Windows); it downloads Maven on first use.
 ./mvnw -q exec:java -Dexec.args="generate-afp 50 run.afp --tle-names legacy" # ACCT_NO, ... TLEs
 ./mvnw -q exec:java                             # start the input devices in config/input-devices.yaml
 ./mvnw -q exec:java -Dexec.args="run workflows/statements.yaml"  # one device on ./hotfolder
-./mvnw package cargo:run [-Dtomcat.port=8095]   # WAR on Tomcat at http://localhost:8080/
+./mvnw package cargo:run                         # WAR on Tomcat at http://localhost:8080/
+./mvnw package cargo:run -Dtomcat.port=8095      # ...on http://localhost:8095/ if 8080 is taken
 
 npm ci && npm test                              # dashboard tests (Mocha + jsdom, Node >= 22)
 npx mocha --grep marionetteIsVersion4           # one dashboard test; passing a file path still
                                                 # runs every spec because .mocharc.json lists them
 ```
 
-CI (`.github/workflows/ci.yml`) runs `./mvnw -B verify` and `npm ci --ignore-scripts && npm test`.
-Both must be green. (Q-10 decided to move CI to Jenkins only, in PRD-19.)
+CI is Jenkins only (`Jenkinsfile`, setup in `docs/CI.md`): it runs `./mvnw -B verify`, the
+`store` and `web` tests on PostgreSQL, `npm ci --ignore-scripts && npm test`, builds the image
+and runs the Compose smoke test (`docker/compose-smoke.sh`, which also runs locally with only
+Docker), and deploys `main`. All must be green. Don't add GitHub Actions workflows (Q-10).
 
 **Coverage gate:** `coverage.line.minimum` in `pom.xml` (JaCoCo; `testdata/` and `App` are
 excluded). Never lower it to get a change through; add tests. To raise it, set it to the
@@ -55,8 +58,10 @@ report's line total rounded *down* to two decimals, in its own commit.
   `when:` conditions) in its constructor, so bad config fails at startup, then runs them in
   order; a step whose `when:` is false for the job's properties is recorded as `SKIPPED`.
   `StepRegistry.create` prefixes a factory's `IllegalArgumentException` with the step name. It times each step with
-  the injected `Clock` into a `StepRecord` on the job and rewrites `work/<jobId>/job.json`
-  (`JobSummaryWriter`, atomic temp-file + move) after each one. The first exception puts the job
+  the injected `Clock` into a `StepRecord` on the job and saves the job as the first one starts
+  and after each one: by default (`FileJobStore`) it rewrites `work/<jobId>/job.json`
+  (`JobSummaryWriter`, atomic temp-file + move); with `PRINTLAB_DB_URL` set, `JdbcJobStore`
+  saves to PostgreSQL instead and no `job.json` is written. The first exception puts the job
   in `ERROR`, records the step as `FAILED`, stops the run, and `ErrorFolder` moves the input to
   `error/<jobId>/` with an `error.txt`. `Job` holds job properties and an ordered, mutable list
   of `Document` records, each with its own property map. Steps communicate only by changing the
@@ -146,8 +151,9 @@ report's line total rounded *down* to two decimals, in its own commit.
   exception while the flag is set) with an "interrupted" message, clears the flag while it writes
   the error folder, then restores it. `RunExternalProgram` kills the program and its children on
   interrupt or timeout.
-- **`web/`** holds the servlets, registered with `@WebServlet` (there is no `web.xml`). Currently
-  only `GET /api/health`.
+- **`web/`** holds the servlets, registered with `@WebServlet` (there is no `web.xml`):
+  `/api/health` (`HealthServlet`), `/api/jobs/*` (`JobsServlet`) and `/api/documents/*`
+  (`DocumentsServlet`).
 - **`afp/`** reads MO:DCA, following the MO:DCA Reference AFPC-0004-11. `AfpReader` is a
   streaming `Iterator<StructuredField>` (one field in memory; bad bytes throw
   `AfpFormatException` with the byte offset); it enforces lengths 8-32,767, splits off the
