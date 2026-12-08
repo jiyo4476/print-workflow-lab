@@ -29,7 +29,9 @@ import org.slf4j.LoggerFactory;
  * folder when the input is claimed goes with it, so copy the ticket in first. The ticket moves
  * first: if it can't be moved (still locked by the program copying it, say), the claim fails and
  * both stay in the hot folder for the watcher to retry, so a ticket is never left behind for a
- * later input of the same name.
+ * later input of the same name. If the ticket moves but the input can't, the ticket is moved back.
+ * Only if that fails too is it left in the work folder (logged as "could not undo a failed
+ * claim"), and a later rescan claims the input without it.
  *
  * <p>Only plain files are claimed. An input or ticket that is a symbolic link (or a Windows
  * junction or other reparse point, a device, a pipe) is refused, and both stay where they are: a
@@ -74,7 +76,8 @@ public final class JobIntake {
 
     /**
      * @throws IOException if the file or its ticket can't be moved (still locked, gone, ...);
-     *     both are left where they were and nothing is left behind in the work folder
+     *     both are put back where they were and the work folder is removed, unless putting one
+     *     back fails too: then it stays in the work folder, and a warning is logged
      */
     public Job claim(Path file) throws IOException {
         String id = ids.get();
