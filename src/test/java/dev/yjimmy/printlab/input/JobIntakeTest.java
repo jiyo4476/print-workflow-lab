@@ -216,6 +216,34 @@ public class JobIntakeTest {
     }
 
     @Test
+    public void aTicketReplacedInTheHotFolderIsNotTakenBackIntoTheWorkFolder() throws Exception {
+        Path hot = tmp.newFolder("hot").toPath();
+        Path work = tmp.newFolder("work").toPath();
+        Path returned = Files.writeString(hot.resolve("run.pdf.jobprops"), "customer=ACME");
+        String sent = JobIntake.digest(returned);
+        // A producer drops a new ticket of the same name while the input is on its way back.
+        Files.writeString(returned, "customer=OTHER");
+        Path inWork = work.resolve("run.pdf.jobprops");
+
+        assertThrows(IOException.class, () -> JobIntake.returnTicket(returned, inWork, sent));
+
+        assertThat(returned).as("the new ticket stays for its own input").hasContent("customer=OTHER");
+        assertThat(inWork).doesNotExist();
+    }
+
+    @Test
+    public void theSameTicketIsTakenBackIntoTheWorkFolder() throws Exception {
+        Path hot = tmp.newFolder("hot").toPath();
+        Path returned = Files.writeString(hot.resolve("run.pdf.jobprops"), "customer=ACME");
+        Path inWork = tmp.newFolder("work").toPath().resolve("run.pdf.jobprops");
+
+        JobIntake.returnTicket(returned, inWork, JobIntake.digest(returned));
+
+        assertThat(inWork).hasContent("customer=ACME");
+        assertThat(returned).doesNotExist();
+    }
+
+    @Test
     public void aFailedMoveLeavesNoWorkFolderBehind() throws Exception {
         Path work = tmp.getRoot().toPath().resolve("work");
         Path missing = tmp.getRoot().toPath().resolve("missing.pdf");

@@ -147,7 +147,8 @@ report's line total rounded *down* to two decimals, in its own commit.
   `JobIntake.claim` moves its `<input>.jobprops` ticket (name matched ignoring case) first and then the input into
   `work/<jobId>/`. If the ticket can't be moved, nothing moves; if the input can't, the ticket is
   moved back. Either way both stay in the folder and the watcher retries them: at once on
-  `OVERFLOW`, and every 5 s (a file locked on Windows, say). If moving the ticket back fails
+  `OVERFLOW`, and whenever 5 s pass with no new file (so a file locked on Windows, say, waits
+  while files keep arriving). If moving the ticket back fails
   too, it stays in `work/<jobId>/` (logged as `could not undo a failed claim`) and a later
   rescan claims the input without it, so that job lacks the ticket's properties (`inputDevice`
   still comes from the device). The glob ignores case. Jobs run one at a time across all

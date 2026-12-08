@@ -163,7 +163,7 @@ Requires Java 21. The Maven wrapper downloads Maven on first use.
 
 Then move `run.pdf` into `hotfolder/pdf/` (or `run.afp` into `hotfolder/afp/`) and look in
 `output/`. The glob ignores case, so `RUN.PDF` is picked up too. A file that can't be claimed yet (Windows reports it as in use while another
-program still has it open) stays in the hot folder and is retried every 5 seconds; the folder is
+program still has it open) stays in the hot folder and is retried once 5 seconds pass with no new file arriving; the folder is
 also rescanned at once if the operating system drops file events in a burst. On Windows use
 `mvnw.cmd`. In
 PowerShell, quote any `-D` argument; otherwise PowerShell splits it at the dot and Maven reports
