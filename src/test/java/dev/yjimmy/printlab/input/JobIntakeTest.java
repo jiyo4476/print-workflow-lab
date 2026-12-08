@@ -159,6 +159,26 @@ public class JobIntakeTest {
     }
 
     @Test
+    public void failedUnclaimPutsTheTicketBackSoThePairCanBeReturnedTogether() throws Exception {
+        Path hot = tmp.newFolder("hot").toPath();
+        Path original = Files.writeString(hot.resolve("run.pdf"), "pdf");
+        Path ticket = Files.writeString(hot.resolve("run.pdf.jobprops"), "customer=ACME");
+        JobIntake intake = new JobIntake(tmp.newFolder("work").toPath());
+        Job job = intake.claim(original);
+        Files.delete(job.inputFile());
+
+        assertThrows(NoSuchFileException.class, () -> intake.unclaim(job, hot));
+
+        assertThat(ticket).doesNotExist();
+        assertThat(job.workDir().resolve(ticket.getFileName())).hasContent("customer=ACME");
+        Files.writeString(job.inputFile(), "pdf");
+        intake.unclaim(job, hot);
+        assertThat(original).hasContent("pdf");
+        assertThat(ticket).hasContent("customer=ACME");
+        assertThat(job.workDir()).doesNotExist();
+    }
+
+    @Test
     public void aFailedMoveLeavesNoWorkFolderBehind() throws Exception {
         Path work = tmp.getRoot().toPath().resolve("work");
         Path missing = tmp.getRoot().toPath().resolve("missing.pdf");

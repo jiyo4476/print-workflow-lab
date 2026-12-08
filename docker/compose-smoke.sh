@@ -39,8 +39,8 @@ in_app() { MSYS_NO_PATHCONV=1 docker compose -p "$project" exec -T app "$@"; }
 finish() {
     status=$?
     if [ "$status" -ne 0 ]; then
-        echo "--- smoke test failed; app log follows ---"
-        compose logs --no-color --tail 100 app || true
+        echo "--- smoke test failed; database and app logs follow ---"
+        compose logs --no-color --tail 100 db app || true
     fi
     compose down -v --remove-orphans >/dev/null 2>&1 || true
     # The container writes as root, so the folders may need the container to remove them.

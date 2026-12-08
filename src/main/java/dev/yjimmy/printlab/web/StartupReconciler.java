@@ -88,9 +88,14 @@ final class StartupReconciler {
         Job job = Job.restore(summary.id(), workDir.resolve(inputName), workDir,
                 summary.properties(), jobs.findDocuments(summary.id()), steps, JobState.ERROR,
                 summary.phase(), step, message);
-        errorFolder.receive(job, step == null ? "(not started)" : step, message, now);
         jobs.save(job);
-        log.warn("{} was left unfinished; failed it", summary.id());
+        try {
+            errorFolder.receive(job, step == null ? "(not started)" : step, message, now);
+            log.warn("{} was left unfinished; failed it", summary.id());
+        } catch (IOException e) {
+            log.warn("{} was left unfinished; failed it but could not write its error folder: {}",
+                    summary.id(), e.toString());
+        }
     }
 
     /** What can be done about the job: a retry needs the step and device it failed on. */

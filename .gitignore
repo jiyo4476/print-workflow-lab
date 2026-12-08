@@ -54,6 +54,9 @@ bin/
 Thumbs.db
 desktop.ini
 
+# Codex local settings
+.codex/*
+
 # Claude Code local settings
 .claude/settings.local.json
 

@@ -7,6 +7,7 @@ import static org.junit.Assert.assertThrows;
 import dev.yjimmy.printlab.testsupport.TestJobs;
 import dev.yjimmy.printlab.workflow.Document;
 import dev.yjimmy.printlab.workflow.Job;
+import java.nio.file.NoSuchFileException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.LinkedHashMap;
@@ -192,18 +193,27 @@ public class WriteOutputStepTest {
     }
 
     @Test
-    public void rerunReplacesAnEarlierRunsPartialOutput() throws Exception {
-        // A run that failed while writing left a file the rerun would not write again.
+    public void rerunAfterAFailedCopyReplacesThePartialOutput() throws Exception {
+        addDocument("a", Map.of("queue", "standard"));
+        addDocument("b", Map.of("queue", "mail"));
+        Path missing = job.documents().getLast().file();
+        Files.delete(missing);
         Path jobOut = outputDir.resolve(job.id());
-        Files.createDirectories(jobOut.resolve("standard"));
-        Files.writeString(jobOut.resolve("standard").resolve("00009.pdf"), "stale");
-        addDocument("a", Map.of("zip", "80202"));
 
+        assertThrows(NoSuchFileException.class, this::write);
+        assertThat(jobOut.resolve("standard/00001.pdf")).hasContent("a");
+        assertThat(jobOut.resolve("documents.csv")).doesNotExist();
+        assertThat(job.properties()).doesNotContainKey("outputDir");
+
+        Files.writeString(missing, "b");
+        job.documents().getFirst().properties().put("queue", "mail");
         write();
 
-        assertThat(jobOut.resolve("standard")).as("the earlier run's file is gone")
-                .doesNotExist();
-        assertEquals("a", Files.readString(jobOut.resolve("00001.pdf")));
+        assertThat(jobOut.resolve("standard")).doesNotExist();
+        assertThat(jobOut.resolve("mail/00001.pdf")).hasContent("a");
+        assertThat(jobOut.resolve("mail/00002.pdf")).hasContent("b");
+        assertThat(csv()).isEqualTo(String.join(NL, "position,sequence,file,queue,inputSequence",
+                "1,1,mail/00001.pdf,mail,1", "2,2,mail/00002.pdf,mail,2") + NL);
     }
 
     private String csv() throws Exception {

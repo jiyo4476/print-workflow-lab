@@ -170,6 +170,26 @@ describe('dashboard actions', () => {
     assert.equal(openJob(resuming).timers.pending.size, 1);
   });
 
+  it('aRetryThatFailsAgainStopsPollingAndCanBeRetried', () => {
+    const page = openJob(failedJob);
+    page.button().click();
+    page.posts()[0].respond({ jobId: 'job-1', step: 'split', status: 'queued' });
+    page.answer(resuming);
+    page.timers.run();
+    page.answer({
+      ...failedJob,
+      errorMessage: 'input still unreadable',
+      steps: [...resuming.steps, { ...failedStep, startedAt: '2026-01-01T00:01:00Z' }],
+    });
+
+    assert.match(page.main().querySelector('.job-error').textContent, /input still unreadable/);
+    assert.equal(page.main().querySelector('.action-message').textContent, '');
+    assert.equal(page.timers.pending.size, 0);
+    assert.equal(page.button().disabled, false);
+    page.button().click();
+    assert.equal(page.posts().length, 2);
+  });
+
   it('aRefreshKeepsTheChosenQueueTabAndItsFocus', () => {
     const running = { ...failedJob, state: 'PROCESSING', errorMessage: null };
     const page = openJob(running);

@@ -248,6 +248,21 @@ public class AfpFramingTest {
     }
 
     @Test
+    public void autoFindsTheLineEndingAfterTheLargestPossibleFirstField() {
+        byte[] payload = new byte[AfpReader.MAX_LENGTH - AfpReader.HEADER_LENGTH];
+        payload[payload.length - 1] = 42;
+        byte[] padded = AfpBytes.create().field(FieldType.NOP, payload)
+                .raw(0x0D, 0x0A).end(FieldType.EDT).bytes();
+
+        List<StructuredField> fields = read(padded, AfpFraming.AUTO);
+
+        assertThat(types(fields)).containsExactly(FieldType.NOP, FieldType.EDT);
+        assertThat(fields.getFirst().data()).isEqualTo(payload);
+        assertEquals("next field starts after the introducer, field and CRLF",
+                AfpReader.MAX_LENGTH + 3, fields.getLast().offset());
+    }
+
+    @Test
     public void autoOnAnEmptyFileReadsNothing() {
         assertThat(read(new byte[0], AfpFraming.AUTO)).isEmpty();
     }

@@ -256,22 +256,29 @@ public class PreflightPdfStepTest {
     }
 
     @Test
-    public void formNestingLimitFailsWithPlainMessage() throws Exception {
-        // A chain of 20 forms, each drawing the next: deeper than the 16 levels allowed.
-        PdfBytes chain = new PdfBytes("1.4")
-                .object(1, "<< /Type /Catalog /Pages 2 0 R >>")
-                .object(2, "<< /Type /Pages /Kids [3 0 R] /Count 1 >>")
-                .object(3, "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] "
-                        + "/Resources << /XObject << /X1 10 0 R >> >> >>");
-        for (int i = 0; i < 20; i++) {
-            int next = 11 + i;
-            chain.stream(10 + i, "/Type /XObject /Subtype /Form /BBox [0 0 1 1] "
-                    + "/Resources << /XObject << /N " + next + " 0 R >> >>", new byte[0]);
-        }
-        addPdf(chain.build("/Root 1 0 R"));
+    public void onlyFormNestingBeyondSixteenLevelsFails() throws Exception {
+        Document atLimit = addPdf(nestedForms(16));
+        Document overLimit = addPdf(nestedForms(17));
+
         run(defaults());
-        assertThat(only().property("preflightIssues"))
+
+        assertThat(atLimit.property("preflight")).isEqualTo("pass");
+        assertThat(atLimit.property("preflightIssues")).isEmpty();
+        assertThat(overLimit.property("preflight")).isEqualTo("fail");
+        assertThat(overLimit.property("preflightIssues"))
                 .isEqualTo("page 1: forms are nested deeper than 16 levels");
+    }
+
+    private static byte[] nestedForms(int count) {
+        PdfBytes chain = onePage("1.4", "[0 0 612 792]",
+                "/Resources << /XObject << /X1 10 0 R >> >>");
+        for (int i = 0; i < count; i++) {
+            String resources = i + 1 == count ? "<< >>"
+                    : "<< /XObject << /N " + (11 + i) + " 0 R >> >>";
+            chain.stream(10 + i, "/Type /XObject /Subtype /Form /BBox [0 0 1 1] "
+                    + "/Resources " + resources, new byte[0]);
+        }
+        return chain.build("/Root 1 0 R");
     }
 
     // --- Output and failure handling --------------------------------------------------------

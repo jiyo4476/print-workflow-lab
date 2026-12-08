@@ -9,6 +9,7 @@ import dev.yjimmy.printlab.workflow.Job;
 import dev.yjimmy.printlab.workflow.JobState;
 import dev.yjimmy.printlab.workflow.JobSummary;
 import dev.yjimmy.printlab.workflow.Phase;
+import dev.yjimmy.printlab.workflow.StepOutcome;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.HashMap;
@@ -65,6 +66,47 @@ public class StartupReconcilerTest {
         assertThat(message(jobs, "dropped")).endsWith("; retry it or resubmit the input");
         assertThat(message(jobs, "unstarted")).endsWith("; resubmit the input");
         assertThat(message(jobs, "reprint")).endsWith("; reprint the documents again");
+    }
+
+    @Test
+    public void allUnfinishedJobsAreFailedAcrossThePageBoundary() throws Exception {
+        JdbcJobStore jobs = new JdbcJobStore(TestDatabases.fresh(), TickingClock.oneSecondTicks());
+        Path work = folder.newFolder("work").toPath();
+        Path errors = folder.newFolder("error").toPath();
+        for (int i = 0; i <= 200; i++) {
+            save(jobs, work, "running-" + i, JobState.PROCESSING, "split", true);
+        }
+
+        new StartupReconciler(jobs, work, errors, TickingClock.oneSecondTicks()).run();
+
+        assertThat(jobs.listByState(JobState.PROCESSING, 1, 0)).isEmpty();
+        assertThat(jobs.listByState(JobState.ERROR, 202, 0)).hasSize(201);
+        assertThat(errors.resolve("running-0/in.pdf")).hasContent("x");
+        assertThat(errors.resolve("running-200/in.pdf")).hasContent("x");
+    }
+
+    @Test
+    public void jobIsFailedEvenIfTheErrorFolderCannotBeWritten() throws Exception {
+        JdbcJobStore jobs = new JdbcJobStore(TestDatabases.fresh(), TickingClock.oneSecondTicks());
+        Path work = folder.newFolder("work").toPath();
+        Path errors = folder.newFolder("error").toPath();
+        save(jobs, work, "blocked", JobState.PROCESSING, "split", true,
+                Map.of("inputDevice", "default"));
+        Files.writeString(errors.resolve("blocked"), "blocks creation of the error folder");
+        StartupReconciler reconciler =
+                new StartupReconciler(jobs, work, errors, TickingClock.oneSecondTicks());
+
+        reconciler.run();
+        reconciler.run();
+
+        JobSummary failed = jobs.findJob("blocked").orElseThrow().summary();
+        assertThat(failed.state()).isEqualTo(JobState.ERROR);
+        assertThat(failed.currentStep()).isEqualTo("split");
+        assertThat(failed.steps()).singleElement().satisfies(step -> {
+            assertThat(step.name()).isEqualTo("split");
+            assertThat(step.outcome()).isEqualTo(StepOutcome.FAILED);
+        });
+        assertThat(work.resolve("blocked/in.pdf")).hasContent("x");
     }
 
     private static String message(JdbcJobStore jobs, String id) throws Exception {

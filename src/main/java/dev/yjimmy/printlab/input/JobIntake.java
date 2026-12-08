@@ -108,11 +108,11 @@ public final class JobIntake {
      * folder picks the input up again.
      *
      * @throws IOException if the input can't be moved back; it stays in the job's work folder,
-     *     and so does its ticket if another file has taken the input's name
+     *     and any ticket already moved is returned to the work folder
      */
     public void unclaim(Job job, Path folder) throws IOException {
         Path input = job.inputFile();
-        Path ticket = input.resolveSibling(input.getFileName() + SetJobPropsFromTextFileStep.EXTENSION);
+        Path ticket = SetJobPropsFromTextFileStep.ticketFor(input);
         // Checked before the ticket moves: a newer file of the same name must not get it.
         Path target = folder.resolve(
                 originalNames.getOrDefault(job.id(), input.getFileName().toString()));
@@ -120,10 +120,25 @@ public final class JobIntake {
             throw new FileAlreadyExistsException(target.toString());
         }
         // The ticket first: the watcher may pick the input up the moment it's back.
-        if (Files.isRegularFile(ticket)) {
-            Files.move(ticket, SetJobPropsFromTextFileStep.ticketFor(target));
+        Path targetTicket = SetJobPropsFromTextFileStep.ticketFor(target);
+        boolean movedTicket = Files.isRegularFile(ticket);
+        if (movedTicket) {
+            Files.move(ticket, targetTicket);
         }
-        Files.move(input, target);
+        try {
+            Files.move(input, target);
+        } catch (IOException | RuntimeException e) {
+            if (movedTicket) {
+                try {
+                    Files.move(targetTicket, ticket);
+                } catch (IOException | RuntimeException cleanup) {
+                    e.addSuppressed(cleanup);
+                    log.warn("{}: could not put ticket {} back in {}: {}", job.id(),
+                            targetTicket, job.workDir(), cleanup.toString());
+                }
+            }
+            throw e;
+        }
         originalNames.remove(job.id());
         try {
             Files.deleteIfExists(job.workDir());
