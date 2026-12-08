@@ -45,6 +45,26 @@ public class OverlayWriterTest {
     }
 
     @Test
+    public void readMapPageOverlayRejectsAnOverlayNameTripletTooShortForItsName() {
+        byte[] data = {0x00, 0x06, 0x04, 0x02, (byte) 0x84, 0x00};
+
+        IllegalArgumentException e = assertThrows(IllegalArgumentException.class,
+                () -> OverlayWriter.readMapPageOverlay(data));
+
+        assertThat(e.getMessage()).contains("too short");
+    }
+
+    @Test
+    public void readMapPageOverlayRejectsALocalIdTripletTooShortForItsId() {
+        byte[] data = {0x00, 0x05, 0x03, 0x24, 0x02};
+
+        IllegalArgumentException e = assertThrows(IllegalArgumentException.class,
+                () -> OverlayWriter.readMapPageOverlay(data));
+
+        assertThat(e.getMessage()).contains("too short");
+    }
+
+    @Test
     public void includePageOverlayKeepsOriginsBeyondSixteenBits() {
         byte[] data = OverlayWriter.includePageOverlay(OverlayWriter.NAME, 40_000, -40_000);
 

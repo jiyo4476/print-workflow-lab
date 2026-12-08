@@ -218,9 +218,11 @@ public final class PreflightChecker {
         String baseFont = font.get("BaseFont") instanceof PdfName name
                 ? stripSubsetPrefix(name.name()) : "unnamed";
         String shownFont = PdfLexer.readable(baseFont);
+        // Resolved: a reference to a free or missing object embeds nothing.
         boolean embedded = pdf.resolve(holder.get("FontDescriptor")) instanceof PdfDictionary descriptor
-                && (descriptor.get("FontFile") != null || descriptor.get("FontFile2") != null
-                        || descriptor.get("FontFile3") != null);
+                && (pdf.resolve(descriptor.get("FontFile")) instanceof PdfStream
+                        || pdf.resolve(descriptor.get("FontFile2")) instanceof PdfStream
+                        || pdf.resolve(descriptor.get("FontFile3")) instanceof PdfStream);
         if (embedded || settings.allowStandard14() && STANDARD_14.contains(baseFont)) {
             return;
         }

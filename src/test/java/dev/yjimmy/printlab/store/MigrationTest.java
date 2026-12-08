@@ -31,11 +31,35 @@ public class MigrationTest {
         }
     }
 
+    /** Rows saved before V3 have no order of their own; they keep coming back by name. */
+    @Test
+    public void propertiesSavedBeforeTheOrderColumnComeBackByName() throws Exception {
+        String url = "jdbc:h2:mem:" + UUID.randomUUID().toString().replace("-", "")
+                + ";MODE=PostgreSQL;DB_CLOSE_DELAY=-1";
+        org.flywaydb.core.Flyway.configure().dataSource(url, "sa", "")
+                .locations("classpath:db/migration").target("2").load().migrate();
+        try (Connection c = java.sql.DriverManager.getConnection(url, "sa", "");
+                java.sql.Statement s = c.createStatement()) {
+            s.execute("INSERT INTO jobs (id, state, phase, document_count, created_at)"
+                    + " VALUES ('j1', 'COMPLETE', 'COMPLETE', 0, TIMESTAMP WITH TIME ZONE"
+                    + " '2026-01-01 00:00:00+00')");
+            s.execute("INSERT INTO job_properties (job_id, prop_name, prop_value)"
+                    + " VALUES ('j1', 'zip', '80202'), ('j1', 'account', '111')");
+        }
+
+        assertEquals(1, Database.migrate(url, "sa", ""));
+
+        try (Connection c = java.sql.DriverManager.getConnection(url, "sa", "")) {
+            assertThat(new JobRepository().find(c, "j1").orElseThrow().summary().properties()
+                    .keySet()).containsExactly("account", "zip");
+        }
+    }
+
     @Test
     public void migrationsAreRepeatableNoOpOnSecondRun() throws Exception {
         String url = "jdbc:h2:mem:" + UUID.randomUUID().toString().replace("-", "")
                 + ";MODE=PostgreSQL;DB_CLOSE_DELAY=-1";
-        assertEquals(2, Database.migrate(url, "sa", ""));
+        assertEquals(3, Database.migrate(url, "sa", ""));
         assertEquals(0, Database.migrate(url, "sa", ""));
     }
 }

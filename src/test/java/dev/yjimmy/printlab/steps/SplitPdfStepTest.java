@@ -172,6 +172,68 @@ public class SplitPdfStepTest {
         }
     }
 
+    /**
+     * Annotations a split keeps (notes, form widgets) point back at their page through /P, and a
+     * widget reaches its field's other widgets through /Parent. Each output must still hold only
+     * its own page: no other page object, and none of the other pages' text.
+     */
+    @Test
+    public void keptAnnotationsDoNotDragOtherPagesIntoTheOutput() throws Exception {
+        Path tmp = folder.getRoot().toPath();
+        Path input = tmp.resolve("annotated.pdf");
+        PdfBytes pdf = new PdfBytes("1.4")
+                .object(1, "<< /Type /Catalog /Pages 2 0 R /AcroForm << /Fields [20 0 R] >> >>")
+                .object(2, "<< /Type /Pages /Kids [3 0 R 4 0 R 5 0 R] /Count 3 >>")
+                .object(9, "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>")
+                .object(20, "<< /FT /Tx /T (signature) /Kids [21 0 R 22 0 R 23 0 R] >>");
+        for (int i = 0; i < 3; i++) {
+            int page = 3 + i;
+            int content = 6 + i;
+            int note = 10 + i;
+            int widget = 21 + i;
+            pdf.object(page, "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Contents "
+                    + content + " 0 R /Resources << /Font << /F1 9 0 R >> >> /Annots [" + note
+                    + " 0 R " + widget + " 0 R] >>")
+                    .stream(content, "", ("BT /F1 12 Tf 10 770 Td (SECRET-" + (i + 1) + ") Tj ET")
+                            .getBytes(StandardCharsets.US_ASCII))
+                    .object(note, "<< /Type /Annot /Subtype /Text /Rect [10 10 30 30]"
+                            + " /Contents (note " + (i + 1) + ") /P " + page + " 0 R >>")
+                    .object(widget, "<< /Type /Annot /Subtype /Widget /Rect [40 10 90 30]"
+                            + " /Parent 20 0 R /P " + page + " 0 R /AA << /E << /S /GoTo /D ["
+                            + (3 + (i + 1) % 3) + " 0 R /Fit] >> >> >>");
+        }
+        Files.write(input, pdf.build("/Root 1 0 R"));
+        Job job = TestJobs.newJob(tmp, input);
+        SplitPdfStep step = new SplitPdfStep(Map.of("splitOn", "account",
+                "regions", Map.of("account", List.of(0, 0, 200, 40))));
+
+        step.execute(job);
+
+        assertThat(job.documents()).hasSize(3);
+        for (int i = 0; i < 3; i++) {
+            Path file = job.documents().get(i).file();
+            String ownNote = "note " + (i + 1);
+            String raw = new String(Files.readAllBytes(file), StandardCharsets.ISO_8859_1);
+            try (PDDocument output = Loader.loadPDF(file.toFile())) {
+                long pageObjects = 0;
+                for (var object : output.getDocument().getObjectsByType(COSName.PAGE)) {
+                    pageObjects++;
+                }
+                assertThat(pageObjects).as("page objects in " + file.getFileName()).isEqualTo(1);
+                assertThat(new org.apache.pdfbox.text.PDFTextStripper().getText(output).strip())
+                        .isEqualTo("SECRET-" + (i + 1));
+                assertThat(output.getPage(0).getAnnotations()).as("the note is kept")
+                        .anySatisfy(a -> assertThat(a.getContents()).isEqualTo(ownNote));
+            }
+            for (int other = 1; other <= 3; other++) {
+                if (other != i + 1) {
+                    assertThat(raw).as(file.getFileName() + " mentions note " + other)
+                            .doesNotContain("note " + other);
+                }
+            }
+        }
+    }
+
     @Test
     public void aHeapBelowTheRecommendationDoesNotStopAFileThatFits() throws Exception {
         Path tmp = folder.getRoot().toPath();
@@ -225,6 +287,32 @@ public class SplitPdfStepTest {
                 () -> new SplitPdfStep(Map.of("splitOn", "a", "regions", Map.of("a", RECT), "extractor", "ocr")));
 
         assertThat(e.getMessage()).isEqualTo("extractor must be pdfbox or builtin, not 'ocr'");
+    }
+
+    @Test
+    public void aRegionValueTooLongToStoreMarksIndexError() throws Exception {
+        Path tmp = folder.getRoot().toPath();
+        Path input = tmp.resolve("long.pdf");
+        String longText = "9".repeat(2050);
+        Files.write(input, new PdfBytes("1.4")
+                .object(1, "<< /Type /Catalog /Pages 2 0 R >>")
+                .object(2, "<< /Type /Pages /Kids [3 0 R] /Count 1 >>")
+                .object(3, "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Contents 4 0 R"
+                        + " /Resources << /Font << /F1 5 0 R >> >> >>")
+                .stream(4, "", ("BT /F1 0.25 Tf 10 780 Td (" + longText + ") Tj ET")
+                        .getBytes(StandardCharsets.US_ASCII))
+                .object(5, "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>")
+                .build("/Root 1 0 R"));
+        Job job = TestJobs.newJob(tmp, input);
+        SplitPdfStep step = new SplitPdfStep(Map.of("splitOn", "account",
+                "regions", Map.of("account", List.of(0, 0, 612, 40))));
+
+        step.execute(job);
+
+        assertThat(job.documents()).hasSize(1);
+        assertThat(job.documents().get(0).property("account")).isEqualTo(longText);
+        assertThat(job.documents().get(0).property("indexError"))
+                .isEqualTo("too long: account (2050 characters)");
     }
 
     /** A CID font fails the job with the page number, instead of indexing the page with wrong text. */

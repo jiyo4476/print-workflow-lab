@@ -423,12 +423,15 @@ connectors with rules.
 - Unit — `HotFolderWatcherTest` (the basics landed in GitHub #17)
   - `jobTicketsAreNeverHandedOffEvenWhenTheGlobMatches`
   - `unmatchedFileIsLoggedOnceWhileItStays`
+  - `inputWaitsForItsTicketToStopGrowing`, `aFileIsHandedOffOnlyOnceItsSizeStopsChanging`,
+    `theWaitBetweenSizeChecksIsARealSleep`
 - Unit — `AppDevicesTest` (`run` with no arguments, `--devices`, `run <workflow>`)
 - Integration — `InputDevicesTest` (waits on a job-done callback, no fixed sleeps)
   - `pdfAndAfpDroppedInTheirFoldersRunTheirWorkflows`
   - `jobRecordsItsInputDevice`
   - `jobTicketTravelsWithItsInputOnAnyDevice`
   - `badWorkflowFailsAtStartupNamingTheDevice`, `devicesSharingAFolderFailAtStartup`
+  - `closeWaitsForARunningJobWithinItsTimeout`
 
 ---
 
@@ -703,6 +706,8 @@ expects.
 - Presort renumbers documents 1..N in mailing order, so `${sequence}` matches the order the
   inserter sees (this changes `documents.csv`). The input position is kept as the last
   `documents.csv` column, `inputSequence` (PR 41).
+- After routing, each queue is its own print file, so the barcode uses `${queuePosition}` (the
+  position within the queue, 1..n with no gaps) rather than `${sequence}` (Q-20, amended).
 - Code 128 and human-readable text under the barcode are not in this PR.
 - Decisions: [Q-18](OPEN_QUESTIONS.md#q-18--draw-the-barcode-as-an-image-or-as-vector-shapes)
   to [Q-21](OPEN_QUESTIONS.md#q-21--what-units-do-the-barcode-position-and-size-use).
@@ -852,7 +857,10 @@ inside it.
     `retryRunsFromTheFailedStepAndRecordsIt`, `doubleSubmitRetryDoesNotRunTwice`
   - `retryMovesTheInputBackFromTheErrorFolder`, `retryWithTheInputGoneIsRefused`
 - Device thread — `WorkflowContextListenerTest`: `failedJobIsRetriedThroughTheApiOnTheDeviceThread`,
-  `reprintRunsThroughTheReprintWorkflowOnTheDeviceThread`
+  `reprintRunsThroughTheReprintWorkflowOnTheDeviceThread`,
+  `retryFromAStepThatCannotRunAgainIs409AndLeavesTheErrorFolder`; `InputDevicesTest`:
+  `retryFromAStepThatCannotRunAgainIsRefusedBeforeItIsQueued`,
+  `aRetryRunsItsDoneCallbackOnceTheJobHasFinished`
 - Workflow — `ReprintWorkflowTest`: `reprintedPdfHasReprintMarkerOnEveryPage`,
   `reprintedAfpHasReprintTleAndMarkOnEveryPage`
 - Unit — `MarkReprintStepTest`, `WriteOutputStepTest.rerunReplacesAnEarlierRunsPartialOutput`

@@ -34,7 +34,7 @@ npx mocha --grep marionetteIsVersion4           # one dashboard test; passing a 
 ```
 
 CI is Jenkins only (`Jenkinsfile`, setup in `docs/CI.md`): it runs `./mvnw -B verify`, the
-repository tests on PostgreSQL and `npm ci --ignore-scripts && npm test`, and deploys `main`.
+`store` and `web` tests on PostgreSQL and `npm ci --ignore-scripts && npm test`, and deploys `main`.
 All must be green. Don't add GitHub Actions workflows (Q-10).
 
 **Coverage gate:** `coverage.line.minimum` in `pom.xml` (JaCoCo; `testdata/` and `App` are
@@ -59,7 +59,9 @@ report's line total rounded *down* to two decimals, in its own commit.
   the injected `Clock` into a `StepRecord` on the job and rewrites `work/<jobId>/job.json`
   (`JobSummaryWriter`, atomic temp-file + move) as the first one starts and after each one; the
   saved `currentStep` is the step still to finish, never one that already ran (a restart fails the
-  job there), and the last step's save marks the job complete. The first exception puts the job
+  job there: `StartupReconciler` with a database, `FileStartupReconciler` reading
+  `work/*/job.json` without one, both only while the app holds `WorkRootLock`,
+  `work/.printlab.lock`), and the last step's save marks the job complete. The first exception puts the job
   in `ERROR`, records the step as `FAILED`, stops the run, and `ErrorFolder` moves the input to
   `error/<jobId>/` with an `error.txt`. `Job` holds job properties and an ordered, mutable list
   of `Document` records, each with its own property map. Steps communicate only by changing the
@@ -96,7 +98,9 @@ report's line total rounded *down* to two decimals, in its own commit.
   `uncoveredPages: ignore`. The tree is read with the project's own strict reader; if that fails
   or the file is encrypted, PDFBox saves a clean copy (`normalized-*.pdf` in the work folder,
   deleted when the step ends) that is read instead. Both PDF splitters copy pages with
-  `PdfPages.importPage`, which removes `/DPart`, `/B`, `/PieceInfo` and link annotations: PDFBox's
+  `PdfPages.importPage`, which removes `/DPart`, `/B`, `/PieceInfo` and link annotations, points
+  kept annotations' `/P` at the copy, and cuts every other path to another page (a widget's
+  `/Parent`, an action's destination): PDFBox's
   `importPage` keeps every key, and a PDF/VT page's `/DPart` leads to the whole tree, so without
   this each output would carry every other document's index values. `generate --dpart` writes
   the tree (and `/DPart` on every page); `workflows/statements-dpart.yaml` uses it.
@@ -111,8 +115,9 @@ report's line total rounded *down* to two decimals, in its own commit.
   is far larger than the input; it never fails a job. Their package-private constructors take a
   `LongSupplier` for the heap limit so tests can pretend it's small.
   Per-document index problems (`requiredProperties`, repeated TLEs, `MapProperties` rename
-  conflicts) are appended to the `indexError` property through `IndexErrors`, never thrown, so
-  routing sends them to `exceptions`; structural problems in the file fail the job.
+  conflicts, PDF index values over 2,000 characters, the database's column size) are appended
+  to the `indexError` property through `IndexErrors`, never thrown, so routing sends them to
+  `exceptions`; structural problems in the file fail the job.
   `PreflightPdfStep` (PRD-11) checks each PDF document with `pdf/PreflightChecker`: version,
   encryption, embedded fonts in page resources and nested Form XObjects (depth-capped at 16),
   page size within tolerance, and rotation. It sets `preflight` (`pass|fail`) and
@@ -121,12 +126,20 @@ report's line total rounded *down* to two decimals, in its own commit.
   `MapPropertiesStep` renames properties (all at once; every name comes from the YAML).
   `SetJobPropsFromTextFileStep` (first in every sample workflow's receive phase) reads the job
   ticket `<input>.jobprops` (`name=value` lines) from the work folder into job properties
-  (`PROTECTED` names such as `inputFileName` are ignored); no file is a no-op unless
+  (`PROTECTED` names, every job property the app sets such as `inputFileName` and
+  `parentJobId`, are ignored; a control character fails the job); no file is a no-op unless
   `required: true`. `ErrorFolder` moves a failed job's ticket next to its input.
   `RouteDocuments` sets the `queue` document
-  property; `WriteOutput` writes each queue to `output/<jobId>/<queue>/`, keeping each
+  property (queue names are folder names: safe characters, no trailing `.`, no Windows device
+  name, not `documents.csv` or `00001.pdf`-like, none differing only in case; checked at load
+  and again by `WriteOutput` before it copies anything); `WriteOutput` writes each queue to `output/<jobId>/<queue>/`, keeping each
   document's file extension, and one `documents.csv` for the job, whose `position`, `sequence`
-  and `file` columns are reserved (a property with one of those names fails the step).
+  and `file` columns are reserved (a property with one of those names fails the step). A CSV
+  value or column name starting with `=`, `+`, `-`, `@`, tab or CR gets a leading `'` and is
+  quoted, so a spreadsheet never runs it as a formula; plain numbers (`-12.50`) are left alone
+  (Q-22). In an `AddBarcode` template, `${sequence}` is the job-wide mailing order and
+  `${queuePosition}` the 1-based place in the document's queue (WriteOutput's `position`); after
+  routing, barcodes use `${queuePosition}`, since each queue is its own print file (Q-20).
 - **`input/`**: `InputDeviceConfig` loads `config/input-devices.yaml` (`{name, folder, glob,
   workflow}`) and validates it: unique names, **one device per folder** (compared normalized,
   case-insensitively on Windows), valid globs, existing workflow files. `InputDevices` builds
@@ -140,7 +153,11 @@ report's line total rounded *down* to two decimals, in its own commit.
   `run <workflow> [glob]` is a single `default` device on `hotfolder/`.
 - **`input/HotFolderWatcher`** hands off a file only once its size (and its ticket's) stops
   changing, never hands off `*.jobprops` tickets, and logs a non-matching file once while it
-  stays. Its handler must **claim** the file (move it out of the folder) before returning;
+  stays. Only plain files go (attributes read with `NOFOLLOW_LINKS`): a symbolic link, junction
+  or other special file, or an input whose ticket is one, is left and logged once (Q-23);
+  `JobIntake.claim` refuses them too, and `SetJobPropsFromTextFile` opens its ticket without
+  following a link. Tests that need a symlink use `testsupport/Symlinks.createOrSkip`, which
+  skips on Windows without the privilege. Its handler must **claim** the file (move it out of the folder) before returning;
   `JobIntake.claim` moves its `<input>.jobprops` ticket (name matched ignoring case) first and then the input into
   `work/<jobId>/`; if either move fails, both stay put. Because anything
   still in the folder is unclaimed, the watcher can safely rescan: at once on `OVERFLOW`, and every 5 s so a file whose claim failed (locked on
@@ -152,15 +169,29 @@ report's line total rounded *down* to two decimals, in its own commit.
   its timeout, interrupts, then allows `INTERRUPT_GRACE` (15 s). `JdbcJobStore` rewrites a job's
   documents when they changed since its last save, and always for a `COMPLETE` job; rewriting
   gives them new ids.
-- **`web/`** holds the servlets, registered with `@WebServlet` (there is no `web.xml`). Currently
-  only `GET /api/health`.
+- **`web/`** holds the servlets, registered with `@WebServlet`, and one filter, registered with
+  `@WebFilter` (there is no `web.xml`). `WorkflowContextListener` (`@WebListener`) reads
+  `PrintLabConfig` (environment first, then context params), starts the input devices and puts
+  `ApiServices` in a context attribute. Endpoints: `GET /api/health`; `JobsServlet`
+  (`GET /api/jobs`, `/api/jobs/{id}`, `/api/jobs/{id}/documents`, `POST /api/jobs/{id}/retry`);
+  `DocumentsServlet` (`GET /api/documents` search, `/{id}/file`, `/{id}/structure`,
+  `POST /api/documents/reprint`). Structure is parsed on the request thread, at most
+  `MAX_STRUCTURE_PARSES` (2) at once; more get 503 with `Retry-After` (Q-26). API servlets extend `JsonServlet`: JSON errors, no stack
+  traces, cross-site POSTs refused. `SecurityFilter` covers every path, static files included:
+  a `Host` other than `localhost`, `127.0.0.1`, `[::1]` or a name in `PRINTLAB_ALLOWED_HOSTS`
+  (ports ignored) gets 421 (DNS rebinding, Q-25), and every response sets
+  `X-Frame-Options: DENY`, `Content-Security-Policy: frame-ancestors 'none'` and `nosniff`; it
+  turns `sendError` into a one-line text body, so Tomcat's error page (with its version) never
+  shows for the app's own errors (the image also turns that page's report and version off).
+  Compose and the Jenkins deploy pass the host names they use.
 - **`afp/`** reads MO:DCA, following the MO:DCA Reference AFPC-0004-11. `AfpReader` is a
   streaming `Iterator<StructuredField>` (one field in memory; bad bytes throw
   `AfpFormatException` with the byte offset); it enforces lengths 8-32,767, splits off the
   extension and strips padding. Bytes 6-7 are `reserved()`, not a sequence number. `FieldType`
   lists all 98 structured fields from Appendix E; Begin/End is the middle ID byte (`A8`/`A9`).
   `TleDecoder` reads triplets `01` (code page), `02` type `0B` (name) and `36` (value); text is
-  EBCDIC via `Ebcdic` (IBM037 default, code page is a parameter).
+  EBCDIC via `Ebcdic` (IBM037 default, code page is a parameter). `Ebcdic.quote` quotes and
+  escapes decoded text; use it for every file-derived name or value in output or a message.
   `AfpFraming` says what sits between fields: `STRICT` (the default, nothing), `PADDED` (CR, LF
   and NUL skipped), `RDW` (a 4-byte record descriptor word before each field), `BDW` (blocks of
   RDW records) or `AUTO` (picked from the first bytes). `AfpReader(in, framing)` parses an RDW
@@ -196,16 +227,23 @@ report's line total rounded *down* to two decimals, in its own commit.
   ordinary objects, any other keyword is an operator (not checked against `ContentOperators`,
   Annex A's 73). An inline image is one `BI` operation whose operand is a `PdfStream`; its data
   ends by `/L`, else the size its parameters give when unfiltered, else (or when that size
-  doesn't end at `EI`) a scan for an `EI` followed by content. Operands are capped (1,000 per
+  doesn't end at `EI`) a scan for an `EI` followed by content (32 bytes with no control bytes
+  and a token that lexes within them, so the scan stays linear). Operands are capped (1,000 per
   operator, 100,000 items per array); operators print with `#xx` escapes (`PdfLexer.printable`). PDFBox's `PDFStreamParser` is the oracle for operators but not inline
   images (3.0.3 loses what follows them).
-  `GraphicsState` tracks the CTM (`q`/`Q` stack, `cm`), the text state and the text matrices;
+  `GraphicsState` tracks the CTM (`q`/`Q` stack, at most 1,000 deep counting forms drawn, so a
+  page of `q` can't fill the heap), the text state and the text matrices;
   `Matrix` uses the spec's row vectors (`a.multiply(b)` applies `a` first). `TextPositionExtractor`
-  turns a page into `Glyph`s (top-left coordinates from the crop box, as regions use), following
-  form XObjects; fonts are `SimpleFont`s (`/Widths`, else the Standard 14 AFM files in the PDFBox
+  turns a page into `Glyph`s (top-left coordinates from the crop box clipped to the media box,
+  as regions use and PDFBox does), following
+  form XObjects; `Tf` looks its font up in the resources current when it runs and the state keeps
+  the font dictionary, so a form without its own `Tf` uses its caller's font (8.10.1, as PDFBox
+  does); fonts are `SimpleFont`s (`/Widths`, else the Standard 14 AFM files in the PDFBox
   jar; `SimpleEncoding` reads `encodings.txt`, Annex D). CID and Type 3 fonts, other encodings,
   built-in encodings (symbolic or embedded fonts with no base encoding), rotated pages and
-  non-horizontal text throw `UnsupportedContentException`, never guessed text; a page's content
+  non-horizontal text throw `UnsupportedContentException`, never guessed text (and so does a
+  fractional or overflowing `/Rotate`, `/Flags`, `/FirstChar` or `/Differences` code; whole reals
+  like `32.0` are read, via `PdfNumber.wholeIntValue`, as PDFBox reads them); a page's content
   with its forms is capped (256 MiB drawn, 1,000,000 glyphs). `RegionTextExtractor`
   uses PDFBox's rule (the glyph's baseline start is in the rectangle), drops fake-bold copies as
   PDFBox does, but gives overlapping regions every glyph and orders lines top to bottom;
@@ -250,13 +288,14 @@ report's line total rounded *down* to two decimals, in its own commit.
   tags in `src/main/webapp/index.html`, and `package.json`. `versions.test.mjs` fails if they
   disagree. Upgrades are their own PR and change all three. Use only Marionette 4.1.3's public
   v4 API.
-- **`package.json` `overrides` pin `glob` 14.0.2 and `minimatch` 11.0.1** under mocha 12.0.3,
-  which still asks for `glob@^13` / `minimatch@^10.2` (GHSA-3g3m-2fjr-6pw4, GHSA-g3hv-75wg-m249).
-  Drop the overrides once a mocha release depends on patched versions; `npm audit` should stay
-  at 0. Don't run `npm audit fix --force`: it downgrades mocha to 11.0.0, which is still affected.
+- **`package.json` `overrides` pin `glob` 14.0.7, `minimatch` 11.0.10 and `ws` 8.23.1:** mocha
+  12.0.3 still asks for `glob@^13` / `minimatch@^10.2` (GHSA-3g3m-2fjr-6pw4, GHSA-g3hv-75wg-m249,
+  and later GHSA-cf2h-pxjq-68xw, GHSA-c859-jr93-m5j4), and jsdom 26.1.0 for `ws` 8.22.2
+  (GHSA-37g9-w4hg-h9qr). Raise a pin when `npm audit` flags it; drop one once its parent depends
+  on a patched version. `npm audit` should stay at 0. Don't run `npm audit fix --force`: it downgrades mocha to 11.0.0, which is still affected.
 - **Templates must escape:** use `<%- %>`, never `<%= %>`. `security.test.mjs` scans
   `src/main/webapp/js`. More generally, scraped or file-derived values are always shown as text,
-  never HTML (logs, API JSON, dashboard).
+  never HTML (logs, API JSON, dashboard), and never as a spreadsheet formula (`documents.csv`).
 - **Java tests use JUnit 4 only** (4.13.2 + AssertJ). Do not add JUnit 5 or Vintage. Test classes
   and methods are `public`; use the `TemporaryFolder` rule for files and `assertThrows`; put the
   message first in `assertEquals(message, expected, actual)`. Name tests after behavior
@@ -268,7 +307,9 @@ report's line total rounded *down* to two decimals, in its own commit.
   `WriteOutput.outputDir`), `RecordingStep` (records calls, can throw on the Nth call),
   `TickingClock` (deterministic clock, +1 s per read), `AfpBytes` (builds AFP fields, TLEs and
   triplets as bytes), `PdfBytes` (builds a PDF from object text, with the xref offsets worked
-  out), `ClassicPdf` (a seeded statement PDF, same bytes every time). Always give the engine an `errorDir` under
+  out), `ClassicPdf` (a seeded statement PDF, same bytes every time), `Barcodes` (renders a page and
+  decodes the `AddBarcode` symbol in a box), `Symlinks` (makes a symlink or skips the test where the
+  process can't). Always give the engine an `errorDir` under
   the temp folder.
   `web/TomcatTestServer` is embedded Tomcat on a random port for HTTP-level servlet tests.
   Fixtures go in `src/test/resources/fixtures/` and are loaded from the classpath. Update golden

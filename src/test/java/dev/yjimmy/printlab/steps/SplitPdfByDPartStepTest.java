@@ -18,6 +18,7 @@ import java.util.Arrays;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.stream.Stream;
 import org.apache.pdfbox.Loader;
 import org.apache.pdfbox.cos.COSName;
 import org.apache.pdfbox.pdmodel.PDDocument;
@@ -303,6 +304,23 @@ public class SplitPdfByDPartStepTest {
         assertThat(job.documents().get(0).property("indexError")).isEqualTo("missing: name");
     }
 
+    @Test
+    public void aDpmValueTooLongToStoreMarksIndexError() throws Exception {
+        String longName = "A".repeat(2100);
+        Path input = write(flat(2,
+                "<< /Start 3 0 R /End 3 0 R /DPM << /AccountNumber (1111111111) /Name (" + longName
+                        + ") /Zip (80202) >> >>",
+                "<< /Start 4 0 R /End 4 0 R /DPM << /AccountNumber (2222222222) /Name (BLAKE)"
+                        + " /Zip (10001) >> >>"));
+
+        Job job = run(input, params(null, REQUIRED));
+
+        assertThat(job.documents().get(0).property("indexError"))
+                .isEqualTo("too long: name (2100 characters)");
+        assertThat(job.documents().get(0).property("name")).isEqualTo(longName);
+        assertThat(job.documents().get(1).property("indexError")).isNull();
+    }
+
     // Files the project's own reader can't read.
 
     @Test
@@ -319,7 +337,7 @@ public class SplitPdfByDPartStepTest {
         try (PDDocument first = Loader.loadPDF(job.documents().get(0).file().toFile())) {
             assertThat(first.isEncrypted()).isFalse();
         }
-        assertThat(job.workDir().resolve("normalized.pdf")).doesNotExist();
+        assertNoCleanCopyLeft(job);
     }
 
     @Test
@@ -374,7 +392,7 @@ public class SplitPdfByDPartStepTest {
     public void fileTheReaderCanReadIsNotCopied() throws Exception {
         Job job = run(write(flat(2, "<< /Start 3 0 R /End 4 0 R >>")), params(null, null));
 
-        assertThat(job.workDir().resolve("normalized.pdf")).doesNotExist();
+        assertNoCleanCopyLeft(job);
     }
 
     @Test
@@ -385,7 +403,7 @@ public class SplitPdfByDPartStepTest {
         Job job = run(protect(plain, ""), params(null, REQUIRED));
 
         assertThat(job.documents()).hasSize(4);
-        assertThat(job.workDir().resolve("normalized.pdf")).doesNotExist();
+        assertNoCleanCopyLeft(job);
     }
 
     @Test
@@ -400,7 +418,16 @@ public class SplitPdfByDPartStepTest {
                 .isInstanceOf(IllegalStateException.class)
                 .hasMessageContaining("no DPart tree");
 
-        assertThat(job.workDir().resolve("normalized.pdf")).doesNotExist();
+        assertNoCleanCopyLeft(job);
+    }
+
+    /** The step's clean copy is a temp file, {@code normalized-<random>.pdf}, in the work folder. */
+    private static void assertNoCleanCopyLeft(Job job) throws Exception {
+        try (Stream<Path> files = Files.list(job.workDir())) {
+            assertThat(files.map(f -> f.getFileName().toString()))
+                    .as("clean copies left in the work folder")
+                    .noneMatch(name -> name.startsWith("normalized-"));
+        }
     }
 
     @Test

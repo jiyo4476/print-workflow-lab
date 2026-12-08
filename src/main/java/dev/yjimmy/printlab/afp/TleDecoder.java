@@ -121,7 +121,7 @@ public final class TleDecoder {
         }
         if (value == null) {
             throw new IllegalArgumentException(
-                    "TLE '" + name + "' has no attribute value triplet (36)");
+                    "TLE " + Ebcdic.quote(name) + " has no attribute value triplet (36)");
         }
         return new Tle(name, value);
     }

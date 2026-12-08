@@ -104,7 +104,8 @@ describe('structure', () => {
     const page = new PrintLab.StructurePageView({ documentId: '7', roots, truncated: false });
     page.render();
 
-    assert.equal(page.el.querySelectorAll('.node').length, 1001, 'only the roots show at first');
+    assert.equal(page.el.querySelectorAll('.node').length, PrintLab.STRUCTURE_PAGE_SIZE,
+      'only the roots show at first, one page of them');
     assert.equal(page.el.querySelector('.toggle').getAttribute('aria-expanded'), 'false');
     assert.match(page.el.querySelector('.hint').textContent, /starts collapsed/);
   });
@@ -162,6 +163,106 @@ describe('structure', () => {
 
   it('expandAllLimitIs5000', () => {
     assert.equal(loadDashboard().PrintLab.EXPAND_ALL_NODE_LIMIT, 5000);
+  });
+
+  it('structurePageSizeIs500', () => {
+    assert.equal(loadDashboard().PrintLab.STRUCTURE_PAGE_SIZE, 500);
+  });
+
+  // One PDF page with 20,000 operators: opening it must not draw them all (review 7, M2).
+  function pageWithOperators(PrintLab, count) {
+    const page = new PrintLab.StructureNode({ label: 'Page 1' });
+    const ops = [];
+    for (let i = 0; i < count; i += 1) ops.push({ label: 'op' + i });
+    page.children.add(ops);
+    const roots = new PrintLab.StructureNodes();
+    roots.add(page);
+    return roots;
+  }
+
+  it('openingANodeWithManyChildrenDrawsOnePageAndOffersMore', () => {
+    const window = loadDashboard();
+    const { PrintLab } = window;
+    PrintLab.STRUCTURE_PAGE_SIZE = 50;
+    const roots = pageWithOperators(PrintLab, 20000);
+    const page = new PrintLab.StructurePageView({ documentId: '7', roots, truncated: false });
+    page.render();
+    window.document.body.appendChild(page.el);
+
+    page.el.querySelector('.toggle').click();
+
+    assert.equal(page.el.querySelectorAll('.node .node').length, 50, 'only the first page is drawn');
+    const more = page.el.querySelector('.node .show-more');
+    assert.ok(more, 'a button offers the next page');
+    assert.equal(more.tagName, 'BUTTON');
+    assert.match(more.textContent, /Show 50 more/);
+    assert.match(more.textContent, /50 of 20,000/);
+
+    more.focus();
+    more.click();
+
+    const labels = [...page.el.querySelectorAll('.node .node .node-label')].map((l) => l.textContent);
+    assert.equal(labels.length, 100, 'the next page is added below the first');
+    assert.equal(labels[50], 'op50');
+    assert.equal(page.el.querySelector('.node .show-more'), more, 'the same button stays');
+    assert.equal(window.document.activeElement, more, 'focus stays on the button');
+    assert.match(more.textContent, /100 of 20,000/);
+  });
+
+  it('showingTheLastPageRemovesTheButtonAndFocusesTheFirstNewNode', () => {
+    const window = loadDashboard();
+    const { PrintLab } = window;
+    PrintLab.STRUCTURE_PAGE_SIZE = 3;
+    const roots = pageWithOperators(PrintLab, 5);
+    const view = new PrintLab.StructureView({ collection: roots });
+    view.render();
+    window.document.body.appendChild(view.el);
+
+    const more = view.el.querySelector('.show-more');
+    assert.match(more.textContent, /Show 2 more/, 'the last page offers only what is left');
+    more.focus();
+    more.click();
+
+    assert.equal(view.el.querySelectorAll('.node .node').length, 5);
+    assert.equal(view.el.querySelector('.show-more'), null, 'nothing more to show');
+    const focused = window.document.activeElement;
+    assert.equal(focused.querySelector('.node-label').textContent, 'op3',
+      'focus moves to the first node the button added, not to the page');
+  });
+
+  it('rootsArePagedToo', () => {
+    const window = loadDashboard();
+    const { PrintLab } = window;
+    PrintLab.STRUCTURE_PAGE_SIZE = 10;
+    const roots = new PrintLab.StructureNodes();
+    for (let i = 0; i < 25; i += 1) roots.add(new PrintLab.StructureNode({ label: 'N' + i }));
+    const view = new PrintLab.StructureView({ collection: roots });
+    view.render();
+
+    assert.equal(view.el.querySelectorAll('.node').length, 10);
+    view.el.querySelector('.show-more').click();
+    view.el.querySelector('.show-more').click();
+    assert.equal(view.el.querySelectorAll('.node').length, 25);
+  });
+
+  it('showingMoreOfANestedNodeLeavesTheLevelsAboveAlone', () => {
+    const window = loadDashboard();
+    const { PrintLab } = window;
+    PrintLab.STRUCTURE_PAGE_SIZE = 2;
+    const roots = new PrintLab.StructureNodes();
+    for (let i = 0; i < 3; i += 1) {
+      const node = new PrintLab.StructureNode({ label: 'R' + i });
+      node.children.add([{ label: 'C1' }, { label: 'C2' }, { label: 'C3' }]);
+      roots.add(node);
+    }
+    const view = new PrintLab.StructureView({ collection: roots });
+    view.render();
+
+    view.el.querySelector('.node .show-more').click();
+
+    assert.equal(view.el.querySelectorAll(':scope > .structure-tree > .node').length, 2,
+      'the roots still show one page');
+    assert.equal(view.el.querySelectorAll('.node .node').length, 2 + 3, 'only R0 shows more');
   });
 
   it('expandAllIsOffForHugeTrees', () => {

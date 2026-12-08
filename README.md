@@ -61,6 +61,11 @@ addresses in the exceptions queue. Its output is in `output/<jobId>/` in the rep
 
 - **Port 8080 taken?** Put `PRINTLAB_PORT=8095` (or any free port) in a `.env` file, as in
   `.env.example`.
+- **Only this computer can open it.** The app has no login, so it is published on `127.0.0.1`.
+  `PRINTLAB_BIND=0.0.0.0` in `.env` opens it to the network.
+- **On Linux:** the app runs as uid 1000, not root, so run `mkdir -p hotfolder work output
+  error` before the first `docker compose up` (Docker would create them as root). If your uid
+  isn't 1000, set `PRINTLAB_UID` and `PRINTLAB_GID` in `.env` too.
 - **What runs:** Tomcat 10.1 with the WAR, and PostgreSQL 17. The app watches the three input
   devices in `config/input-devices.yaml`. It reads `config/` and `workflows/` from the
   repository, so to change them, edit them and run `docker compose restart app`.
@@ -254,8 +259,10 @@ presort=false
 
 One `name=value` per line (UTF-8). Names and values are trimmed, `#` lines and blank lines are
 skipped, a value may contain `=`, and a later line for the same name wins. A line with no `=`
-fails the job with its line number. A line can't change `inputFileName`, which the app sets
-(it's ignored, with a warning). The watcher never treats a ticket as a job, whatever the glob,
+fails the job with its line number, and so does a control character (a NUL, an escape; tabs are
+fine). A line can't set a property the app sets itself (`inputFileName`, `inputDevice`,
+`parentJobId`, `outputDir`, `documentCount`, `totalPages`, `documentBytes`, `uncoveredPages`;
+it's ignored, with a warning), and a ticket that is a symbolic link is never read. The watcher never treats a ticket as a job, whatever the glob,
 waits for it to finish copying, and won't claim the input while the ticket can't be moved; a
 failed job's ticket goes to `error/<jobId>/` with its input. With no ticket the step does nothing; `required: true` makes
 a missing ticket fail the job, and `fileName:` reads another file in the job's work folder.
@@ -276,7 +283,7 @@ ticket with `presort=false` (or `no` / `off`, in any case) skips the presort ste
 |---|---|
 | `work/<jobId>/` | The input file (and its `.jobprops` ticket) while it's processed, intermediate documents, and `job.json` |
 | `output/<jobId>/<queue>/` | One queue's finished documents (`standard`, `exceptions`, ...) in presort order, from `00001.pdf` (the extension follows the document's format) |
-| `output/<jobId>/documents.csv` | One row per document with its properties, including `queue`; `file` is the path below `output/<jobId>/`. `position`, `sequence`, `file` and `inputSequence` are reserved (`inputSequence`, the document's position in the input before presort, is the last column): a property with one of those names fails the job |
+| `output/<jobId>/documents.csv` | One row per document with its properties, including `queue`; `file` is the path below `output/<jobId>/`. `position`, `sequence`, `file` and `inputSequence` are reserved (`inputSequence`, the document's position in the input before presort, is the last column): a property with one of those names fails the job. A value or column name starting with `=`, `+`, `-`, `@`, tab or CR is written as `"'<value>"`, so a spreadsheet shows it as text rather than running it as a formula; plain numbers such as `-12.50` are left alone |
 | `error/<jobId>/` | Only for failed jobs: the input file and `error.txt` |
 
 `job.json` is rewritten as the first step starts and after every step (unless `PRINTLAB_DB_URL` is set, see below), so it always shows how far a job has got: its id,
@@ -375,8 +382,8 @@ inline:
 Offset    Length  Field
 00000000      16  BDT  Begin Document  "STMTRUN "
 00000011      16    BNG  Begin Named Page Group  "G0000001"
-00000022      49      TLE  Tag Logical Element  accountNumber = "1234567890"
-00000054      32      TLE  Tag Logical Element  name = "AVERY NGUYEN"
+00000022      49      TLE  Tag Logical Element  "accountNumber" = "1234567890"
+00000054      32      TLE  Tag Logical Element  "name" = "AVERY NGUYEN"
 0000008E      16      BPG  Begin Page  "P0000001"
 ...
 17 fields, 0 problems
@@ -704,7 +711,8 @@ page:
   above it become wrappers: each document begins with its wrappers' Begin fields and their own
   TLEs, and ends with the matching Ends. The wrappers' TLEs are inherited as properties, and the
   document's own TLE wins when both name the same one. So `requiredProperties` can be met by
-  either. Anything else directly in a wrapper is kept for the documents of that wrapper only. A
+  either. Anything else directly in a wrapper is kept for the documents of that wrapper only,
+  except an IMM, which stays in effect for the documents after it, as it would anywhere. A
   page directly inside a wrapper, or a file not nested as deep as `groupLevel`, fails the job
   and says that `groupLevel` is why.
 
@@ -781,7 +789,7 @@ The dashboard's hash routes (PRD-16 and PRD-17):
 | `#jobs/{id}` | One job: the six phases, properties, the step timeline with durations, and its documents. The **queue** tabs filter the documents already loaded, without another request. At most 500 documents load; the page says when there are more. A failed job has **Retry**, and ticked documents have **Reprint**. An unfinished job refreshes every 3 seconds |
 | `#search?property=&value=&offset=` | Documents matching an account number, name or zip, 50 a page with Previous and Next. The page is in the URL, so back, forward and bookmarks return to it. Results can be ticked and reprinted |
 | `#exceptions?offset=` | Documents in the `exceptions` queue of every job, 50 a page, which can be ticked and reprinted |
-| `#documents/{id}/structure` | An AFP file's page groups and fields, or a PDF's pages and operators, with nodes that collapse and expand, and **Expand all** / **Collapse all**. Trees over 2,000 nodes start collapsed; Expand all is off over 5,000. `?job={id}` adds the job to the breadcrumb |
+| `#documents/{id}/structure` | An AFP file's page groups and fields, or a PDF's pages and operators, with nodes that collapse and expand, and **Expand all** / **Collapse all**. Trees over 2,000 nodes start collapsed; Expand all is off over 5,000; each level shows 500 nodes at a time, with **Show N more** for the rest. `?job={id}` adds the job to the breadcrumb |
 
 **Retry** and **Reprint** ask for confirmation, send one request at a time and show the API's
 message if it is refused. A reprint takes one job's documents, so ticking one disables other jobs'
@@ -823,6 +831,10 @@ read from an environment variable first and a context parameter of the same name
 |---|---|
 | `PRINTLAB_HOME` | Base for `hotfolder/`, `work/`, `output/`, `error/` and `config/input-devices.yaml`. Relative paths in the devices file, the workflows, and a `WriteOutput` step's `outputDir` are taken from it |
 | `PRINTLAB_DB_URL`, `PRINTLAB_DB_USER`, `PRINTLAB_DB_PASSWORD` | As in [Saving jobs to PostgreSQL](#saving-jobs-to-postgresql) |
+| `PRINTLAB_ALLOWED_HOSTS` | Host names the app answers besides `localhost`, `127.0.0.1` and `[::1]`, comma-separated, ports ignored (for example `printlab.lan,docker`). A request for any other `Host` gets 421, which stops DNS rebinding. Set it to the name you browse to if that isn't localhost |
+
+Every response also says `X-Frame-Options: DENY`, `Content-Security-Policy: frame-ancestors
+'none'` and `X-Content-Type-Options: nosniff`, so the dashboard can't be framed.
 
 The engine and the hot folders start with the web app and stop when it's undeployed. Without
 `config/input-devices.yaml` under `PRINTLAB_HOME` the app starts with no hot folders.

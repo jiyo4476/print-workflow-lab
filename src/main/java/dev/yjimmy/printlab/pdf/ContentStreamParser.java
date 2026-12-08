@@ -305,6 +305,10 @@ public final class ContentStreamParser {
      * True if the bytes from {@code from} could be content: no control bytes other than white
      * space in the next {@value #LOOK_AHEAD} (bytes past 0x7F are fine, since a WinAnsi string
      * with accented letters is written raw), and the next token lexes.
+     *
+     * <p>The token is lexed within those bytes only, and one that runs past them (a long string,
+     * say) counts as lexing. Lexing to the end of the content instead made the search quadratic:
+     * every candidate followed by a string that never closes was read to the end again.
      */
     private boolean looksLikeContent(int from) {
         int end = Math.min(data.length, from + LOOK_AHEAD);
@@ -314,11 +318,15 @@ public final class ContentStreamParser {
                 return false;
             }
         }
+        byte[] window = Arrays.copyOfRange(data, from, end);
+        PdfLexer lexer = new PdfLexer(window);
         try {
-            new PdfLexer(data, from).next();
+            lexer.next();
             return true;
         } catch (PdfFormatException e) {
-            return false;
+            // Cut off by the window (the lexer got to its last bytes), unless the window is the
+            // rest of the content: then the token really doesn't end.
+            return end < data.length && lexer.position() >= window.length - 2;
         }
     }
 }

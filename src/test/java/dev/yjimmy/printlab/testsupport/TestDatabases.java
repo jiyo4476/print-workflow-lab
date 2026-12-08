@@ -29,6 +29,10 @@ public final class TestDatabases {
         String user = System.getenv().getOrDefault("PRINTLAB_TEST_POSTGRES_USER", "");
         String password = System.getenv().getOrDefault("PRINTLAB_TEST_POSTGRES_PASSWORD", "");
         if (postgres == null || postgres.isBlank()) {
+            if (Boolean.getBoolean("printlab.test.requirePostgres")) {
+                throw new IllegalStateException("printlab.test.requirePostgres is set but"
+                        + " PRINTLAB_TEST_POSTGRES_URL is not: these tests would run on H2");
+            }
             String name = UUID.randomUUID().toString().replace("-", "");
             return Database.open("jdbc:h2:mem:" + name + ";MODE=PostgreSQL;DB_CLOSE_DELAY=-1",
                     "sa", "");
@@ -41,6 +45,23 @@ public final class TestDatabases {
         dropOnExit(postgres, user, password, schema);
         String separator = postgres.contains("?") ? "&" : "?";
         return Database.open(postgres + separator + "currentSchema=" + schema, user, password);
+    }
+
+    /** The user {@link #fresh()} connects as: PostgreSQL's when it is set, else H2's {@code sa}. */
+    public static String user() {
+        return usingPostgres()
+                ? System.getenv().getOrDefault("PRINTLAB_TEST_POSTGRES_USER", "") : "sa";
+    }
+
+    /** The password {@link #fresh()} connects with. */
+    public static String password() {
+        return usingPostgres()
+                ? System.getenv().getOrDefault("PRINTLAB_TEST_POSTGRES_PASSWORD", "") : "";
+    }
+
+    private static boolean usingPostgres() {
+        String postgres = System.getenv("PRINTLAB_TEST_POSTGRES_URL");
+        return postgres != null && !postgres.isBlank();
     }
 
     /** Drops the schema when the test JVM exits, so repeated runs don't leave schemas behind. */

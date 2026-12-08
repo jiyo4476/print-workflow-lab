@@ -12,9 +12,12 @@ containers on a `docker:dind` sidecar that Jenkins reaches over TLS at `tcp://do
    `eclipse-temurin:21.0.13_9-jdk-noble`.
 3. **Start PostgreSQL:** starts a throwaway `postgres:17-alpine` on its own network on the dind
    daemon, with a random password per build, and waits until it accepts connections.
-4. **PostgreSQL repository tests:** runs the persistence tests (PRD-13) against that database
+4. **PostgreSQL repository tests:** runs every test in the `store` and `web` packages (the
+   persistence tests of PRD-13 and the API tests that save through them) against that database
    in the JDK image, joined to the network. Each test gets its own schema, dropped when the tests
-   finish. The container and network are removed after every build.
+   finish. `-Dprintlab.test.requirePostgres=true` makes a missing database URL fail the stage
+   instead of letting the tests run on H2. The container and network are removed after every
+   build.
 5. **Dashboard tests:** `npm ci --ignore-scripts && npm test` in `node:26.13.1-alpine`.
 6. **Build image:** builds the repository's `Dockerfile` (PRD-18) on the dind daemon, tagged for
    this build only. It is removed when the build ends, unless it was deployed.
@@ -108,9 +111,16 @@ runs no jobs. The job list shows what is already in the database; retry and repr
 | `BRANCH` | `main` | Branch to build in a plain pipeline job; a multibranch job ignores it |
 | `DEPLOY` | `true` | On `main`: build the image, deploy it, and smoke-test it |
 | `HOST_PORT` | `8086` | Port on the dind daemon the app is published on |
+| `ALLOWED_HOSTS` | `docker` | Host names the deployed app answers besides `localhost`, comma-separated; passed as `PRINTLAB_ALLOWED_HOSTS` |
 
 The app is reachable from Jenkins at `http://docker:<HOST_PORT>/`. dind publishes no ports
 to the host.
+
+The app answers only requests whose `Host` is `localhost`, `127.0.0.1`, `[::1]` or a name in
+`PRINTLAB_ALLOWED_HOSTS` (ports ignored); anything else gets 421 (PRD-14, DNS rebinding). The
+deploy's smoke test calls it as `docker`, so `ALLOWED_HOSTS` must keep `docker`. If you reach the
+deployed app by another name (a reverse proxy, a LAN name), add that name too, for example
+`docker,printlab.lan`. The Compose smoke test passes its own `SMOKE_HOST` the same way.
 
 ## Keeping versions in step
 

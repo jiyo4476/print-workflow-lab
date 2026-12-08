@@ -107,6 +107,16 @@
       const hasResults = page.total !== null && !page.error;
       const first = page.total ? page.offset + 1 : 0;
       const last = Math.min(page.offset + page.limit, page.total || 0);
+      // A bookmark or the back button can ask for a page the list has since shrunk below.
+      const pastEnd = hasResults && page.total > 0 && page.offset >= page.total;
+      let summary = '';
+      if (pastEnd) {
+        summary = 'No documents on this page: there are ' + page.total + ' in all.';
+      } else if (hasResults) {
+        summary = page.total === 0
+          ? (criteria.queue ? 'Nothing to work through.' : 'No documents match.')
+          : 'Showing ' + first + '–' + last + ' of ' + page.total + '.';
+      }
       return {
         queue: criteria.queue || null,
         properties,
@@ -114,13 +124,9 @@
         value: criteria.value || '',
         error: page.error,
         loading: page.loading,
-        summary: hasResults
-          ? (page.total === 0 ? (criteria.queue ? 'Nothing to work through.'
-            : 'No documents match.') :
-            'Showing ' + first + '–' + last + ' of ' + page.total + '.')
-          : '',
-        // Paging only shows when there is more than one page.
-        paged: hasResults && page.total > page.limit,
+        summary,
+        // Paging only shows when there is more than one page, or to lead back from past the end.
+        paged: hasResults && (page.total > page.limit || pastEnd),
         hasPrevious: page.offset > 0,
         hasNext: page.offset + page.limit < (page.total || 0),
       };
@@ -169,6 +175,11 @@
 
     previousPage() {
       const page = this.model.toJSON();
+      if (page.total > 0 && page.offset >= page.total) {
+        // Past the end: go to the last page that has rows.
+        this.triggerMethod('page:change', Math.floor((page.total - 1) / page.limit) * page.limit);
+        return;
+      }
       this.triggerMethod('page:change', Math.max(0, page.offset - page.limit));
     },
 

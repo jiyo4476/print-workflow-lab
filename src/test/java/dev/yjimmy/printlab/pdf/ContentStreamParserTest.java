@@ -140,6 +140,32 @@ public class ContentStreamParserTest {
                 .get(0).operands().get(0)).length());
     }
 
+    /**
+     * Every "EI (" here is a candidate whose next token is a string that never ends. Lexing each
+     * one to the end of the content made the search quadratic (a megabyte took minutes); the
+     * look-ahead token is read within the look-ahead window only, so this fails at once.
+     */
+    @Test(timeout = 10_000)
+    public void manyEiCandidatesFailInLinearTime() {
+        byte[] content = content("BI /W 1 /H 1 /F /AHx ID ", ascii("\nEI (".repeat(200_000)), "");
+
+        assertThat(assertThrows(PdfFormatException.class, () -> ContentStreamParser.parse(content)).getMessage())
+                .contains("literal string is not closed");
+    }
+
+    /** A candidate EI followed by a string longer than the look-ahead window still ends the image. */
+    @Test
+    public void eiFollowedByALongStringEndsTheImage() {
+        String longText = "A".repeat(ContentStreamParser.LOOK_AHEAD * 3);
+        List<Operation> ops = ContentStreamParser.parse(content("BI /F /Fl ID ", new byte[] {1, 2},
+                "\nEI BT (" + longText + ") Tj ET"));
+
+        assertThat(ops).extracting(Operation::operator).containsExactly("BI", "BT", "Tj", "ET");
+        assertThat(assertThrows("a string left open within the window is not content", PdfFormatException.class,
+                () -> ContentStreamParser.parse(content("BI /F /Fl ID ", new byte[] {1, 2}, "\nEI (unclosed")))
+                .getMessage()).contains("inline image has no 'EI' after its data");
+    }
+
     @Test
     public void imageParametersGiveTheDataSize() {
         assertEquals("1-bit mask, 10 wide: 2 bytes a row", 6,

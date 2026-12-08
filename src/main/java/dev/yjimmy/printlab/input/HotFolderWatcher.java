@@ -4,8 +4,10 @@ import dev.yjimmy.printlab.steps.SetJobPropsFromTextFileStep;
 import java.io.IOException;
 import java.nio.file.DirectoryStream;
 import java.nio.file.Files;
+import java.nio.file.LinkOption;
 import java.nio.file.NoSuchFileException;
 import java.nio.file.Path;
+import java.nio.file.attribute.BasicFileAttributes;
 import java.nio.file.PathMatcher;
 import java.nio.file.StandardWatchEventKinds;
 import java.nio.file.WatchEvent;
@@ -43,6 +45,10 @@ import org.slf4j.LoggerFactory;
  * for the ticket too. Any other file that doesn't match the glob is left alone and logged once
  * (not on every rescan), so an operator who drops a file in the wrong folder can find out why
  * nothing happened.
+ *
+ * <p>Only plain files are handed off. A symbolic link (or a Windows junction, a device, a pipe) is
+ * never followed: it is left in the folder and logged once while it stays, and so is an input
+ * whose ticket is one (see {@link JobIntake}).
  */
 public final class HotFolderWatcher {
 
@@ -69,6 +75,9 @@ public final class HotFolderWatcher {
     /** Files that don't match the glob and have been logged, while they're still there. */
     private final Set<Path> unmatched = new HashSet<>();
     private int unmatchedReports;
+    /** Links (or inputs whose ticket is one) that have been logged, while they're still there. */
+    private final Set<Path> refused = new HashSet<>();
+    private int refusedReports;
 
     /** How a file's size is read; tests pretend a file keeps growing. */
     @FunctionalInterface
@@ -141,9 +150,15 @@ public final class HotFolderWatcher {
             return;
         }
         for (Path file : created) {
-            if (matches(file)) {
+            Kind kind = kindOf(file);
+            if (kind == Kind.GONE || kind == Kind.DIRECTORY || isJobTicket(file)) {
+                continue;
+            }
+            if (kind == Kind.LINK) {
+                noteRefused(file, "it is a symbolic link or other special file");
+            } else if (matches(file)) {
                 handOff(file);
-            } else if (!isJobTicket(file) && Files.isRegularFile(file)) {
+            } else {
                 noteUnmatched(file);
             }
         }
@@ -153,12 +168,18 @@ public final class HotFolderWatcher {
     void scan() throws IOException, InterruptedException {
         List<Path> files = new ArrayList<>();
         List<Path> others = new ArrayList<>();
+        List<Path> links = new ArrayList<>();
         try (DirectoryStream<Path> stream = Files.newDirectoryStream(folder)) {
             for (Path file : stream) {
-                if (!Files.isRegularFile(file) || isJobTicket(file)) {
+                Kind kind = kindOf(file);
+                if (kind == Kind.GONE || kind == Kind.DIRECTORY || isJobTicket(file)) {
                     continue;
                 }
-                (matches(file) ? files : others).add(file);
+                if (kind == Kind.LINK) {
+                    links.add(file);
+                } else {
+                    (matches(file) ? files : others).add(file);
+                }
             }
         }
         files.sort(null);
@@ -167,8 +188,29 @@ public final class HotFolderWatcher {
         unmatched.retainAll(others);
         others.sort(null);
         others.forEach(this::noteUnmatched);
+        Set<Path> present = new HashSet<>(files);
+        present.addAll(links);
+        refused.retainAll(present);
+        links.sort(null);
+        links.forEach(link -> noteRefused(link, "it is a symbolic link or other special file"));
         for (Path file : files) {
             handOff(file);
+        }
+    }
+
+    /** What a folder entry is, judged without following links. */
+    private enum Kind { PLAIN, LINK, DIRECTORY, GONE }
+
+    private static Kind kindOf(Path file) {
+        try {
+            BasicFileAttributes attributes = Files.readAttributes(file, BasicFileAttributes.class,
+                    LinkOption.NOFOLLOW_LINKS);
+            if (attributes.isRegularFile()) {
+                return Kind.PLAIN;
+            }
+            return attributes.isDirectory() ? Kind.DIRECTORY : Kind.LINK;
+        } catch (IOException e) {
+            return Kind.GONE;
         }
     }
 
@@ -190,11 +232,27 @@ public final class HotFolderWatcher {
         }
     }
 
+    private void noteRefused(Path file, String why) {
+        if (refused.add(file)) {
+            refusedReports++;
+            log.warn("Refusing {}: {}; only plain files are picked up, and no link is followed."
+                    + " It stays in the folder until it is replaced by a plain file", file, why);
+        }
+    }
+
     private void handOff(Path file) throws InterruptedException {
         try {
+            // A ticket that is a link is refused with its input, which waits with it, rather
+            // than the input going without it (and the link waiting for the next input).
+            Path ticket = JobIntake.findTicket(SetJobPropsFromTextFileStep.ticketFor(file));
+            if (ticket != null && !JobIntake.isPlainFile(ticket)) {
+                noteRefused(file, "its ticket " + ticket.getFileName()
+                        + " is a symbolic link or other special file");
+                return;
+            }
+            refused.remove(file);
             waitUntilStable(file);
             // Its ticket, if any, must be complete too: the claim takes it as it is.
-            Path ticket = JobIntake.findTicket(SetJobPropsFromTextFileStep.ticketFor(file));
             if (ticket != null) {
                 try {
                     waitUntilStable(ticket);
@@ -237,6 +295,11 @@ public final class HotFolderWatcher {
     /** How many times a non-matching file has been logged. */
     int unmatchedReports() {
         return unmatchedReports;
+    }
+
+    /** How many times a link (or an input whose ticket is one) has been logged and refused. */
+    int refusedReports() {
+        return refusedReports;
     }
 
     /** Files whose hand-off has failed and that are waiting for a retry. */

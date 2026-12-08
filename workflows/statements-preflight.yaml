@@ -43,7 +43,8 @@ phases:
           - queue: exceptions
             when: { property: preflight, operator: matches, value: fail }
           - queue: exceptions
-            when: { any: [ { property: zip, operator: notMatches, value: "\\d{5}" },
+            when: { any: [ { property: indexError, operator: matches, value: '.+' },
+                           { property: zip, operator: notMatches, value: "\\d{5}" },
                            { property: name, operator: missing } ] }
           - queue: large-envelope
             when: { property: pageCount, operator: greaterThan, value: 6 }

@@ -133,7 +133,7 @@ public class SplitAfpStepTest {
         Document doc = split(afp, Map.of()).documents().get(0);
 
         assertEquals("name", "A", doc.property("name"));
-        assertEquals("indexError", "TLE 'name' repeated with another value",
+        assertEquals("indexError", "TLE \"name\" repeated with another value",
                 doc.property(IndexErrors.PROPERTY));
     }
 
@@ -541,6 +541,33 @@ public class SplitAfpStepTest {
     }
 
     @Test
+    public void controlCharactersInARepeatedTleNameAreEscapedInIndexError() throws Exception {
+        AfpBytes afp = AfpBytes.create().begin(FieldType.BDT, "RUN")
+                .begin(FieldType.BNG, "G1").tle("a\u001Bb", "1").tle("a\u001Bb", "2");
+        page(afp, "P1");
+        afp.end(FieldType.ENG).end(FieldType.EDT);
+
+        Document doc = split(afp, Map.of()).documents().get(0);
+
+        assertEquals("indexError", "TLE \"a\\u001Bb\" repeated with another value",
+                doc.property(IndexErrors.PROPERTY));
+    }
+
+    @Test
+    public void controlCharactersInAWrappersRepeatedTleNameAreEscapedInIndexError()
+            throws Exception {
+        AfpBytes afp = AfpBytes.create().begin(FieldType.BDT, "RUN")
+                .begin(FieldType.BNG, "HH1").tle("a\u001Bb", "1").tle("a\u001Bb", "2");
+        group(afp, "A1", 1, "accountNumber", "111");
+        afp.end(FieldType.ENG).end(FieldType.EDT);
+
+        Document doc = split(afp, Map.of("groupLevel", 2)).documents().get(0);
+
+        assertEquals("indexError", "TLE \"a\\u001Bb\" repeated with another value",
+                doc.property(IndexErrors.PROPERTY));
+    }
+
+    @Test
     public void bytesThatAreNotAfpFailWithOffset() throws Exception {
         AfpBytes afp = AfpBytes.create().begin(FieldType.BDT, "RUN").raw(0x25, 0x50);
 
@@ -656,6 +683,57 @@ public class SplitAfpStepTest {
 
         assertThat(types(job.documents().get(0).file())).contains(FieldType.NOP);
         assertThat(types(job.documents().get(1).file())).doesNotContain(FieldType.NOP);
+    }
+
+    @Test
+    public void immAfterTheLastDocumentInAWrapperAppliesToTheNextWrapper() throws Exception {
+        AfpBytes afp = AfpBytes.create().begin(FieldType.BDT, "RUN");
+        afp.begin(FieldType.BNG, "HH1").field(FieldType.IMM, AfpBytes.name8("MMA"));
+        group(afp, "A1", 1, "accountNumber", "111");
+        afp.field(FieldType.IMM, AfpBytes.name8("MMB"));
+        afp.end(FieldType.ENG);
+        afp.begin(FieldType.BNG, "HH2");
+        group(afp, "A2", 1, "accountNumber", "222");
+        afp.end(FieldType.ENG).end(FieldType.EDT);
+
+        Job job = split(afp, Map.of("groupLevel", 2));
+
+        assertEquals("document 1", List.of("MMA"), mediumMaps(job.documents().get(0).file()));
+        assertEquals("document 2 gets the latest IMM", List.of("MMB"),
+                mediumMaps(job.documents().get(1).file()));
+    }
+
+    @Test
+    public void immBeforeAnEmptyWrapperAppliesToTheDocumentsAfterIt() throws Exception {
+        AfpBytes afp = AfpBytes.create().begin(FieldType.BDT, "RUN");
+        afp.begin(FieldType.BNG, "HH1").field(FieldType.IMM, AfpBytes.name8("MMA"));
+        group(afp, "A1", 1, "accountNumber", "111");
+        afp.end(FieldType.ENG);
+        afp.field(FieldType.IMM, AfpBytes.name8("MMC"));
+        afp.begin(FieldType.BNG, "HH2").end(FieldType.ENG);
+        afp.begin(FieldType.BNG, "HH3");
+        group(afp, "A3", 1, "accountNumber", "333");
+        afp.end(FieldType.ENG).end(FieldType.EDT);
+
+        Job job = split(afp, Map.of("groupLevel", 2));
+
+        assertEquals("document 2 gets the latest IMM", List.of("MMC"),
+                mediumMaps(job.documents().get(1).file()));
+    }
+
+    @Test
+    public void immInsideAPageIsNotCarriedIntoTheNextDocument() throws Exception {
+        AfpBytes afp = AfpBytes.create().begin(FieldType.BDT, "RUN");
+        afp.begin(FieldType.BNG, "G1").tle("accountNumber", "111");
+        afp.begin(FieldType.BPG, "G1P1").field(FieldType.IMM, AfpBytes.name8("INPAGE"))
+                .end(FieldType.EPG);
+        afp.end(FieldType.ENG);
+        group(afp, "G2", 1, "accountNumber", "222");
+        afp.end(FieldType.EDT);
+
+        Job job = split(afp, Map.of());
+
+        assertEquals("document 2", List.of(), mediumMaps(job.documents().get(1).file()));
     }
 
     @Test

@@ -1,7 +1,8 @@
 /*
  * A document's structure as a tree. StructureView lists nodes; each StructureNodeView shows its
  * children in a nested StructureView while it is expanded, so the tree is built up from the
- * same view at each level. Toggling a node re-renders only that node.
+ * same view at each level. Toggling a node re-renders only that node. Each level draws its
+ * nodes a page at a time (STRUCTURE_PAGE_SIZE), with a button for the next page.
  */
 (function (root) {
   'use strict';
@@ -59,12 +60,72 @@
     },
   });
 
+  /**
+   * One level of the tree. It draws its nodes STRUCTURE_PAGE_SIZE at a time: the view's own
+   * collection holds the nodes shown so far, and "Show N more" adds the next page from
+   * {@code nodes} (the level's full StructureNodes). A PDF page can hold up to 100,000
+   * operators; drawing them all at once froze the page (review 7, M2).
+   */
   PrintLab.StructureView = Marionette.CollectionView.extend({
-    tagName: 'ul',
-    className: 'structure-tree',
+    className: 'structure-level',
+    template: _.template(
+      '<ul class="structure-tree"></ul>' +
+      '<p class="show-more-line"><button type="button" class="show-more"></button></p>'
+    ),
+    childViewContainer: '.structure-tree',
     childView: PrintLab.StructureNodeView,
+    events: {
+      'click .show-more': 'showMore',
+    },
     childViewOptions() {
       return { defaultExpanded: this.getOption('defaultExpanded') !== false };
+    },
+    // A function expression, not shorthand: a shorthand method can't be called with new.
+    constructor: function StructureView(options) {
+      const nodes = options.collection;
+      const shown = new PrintLab.StructureNodes(nodes.slice(0, PrintLab.STRUCTURE_PAGE_SIZE));
+      Marionette.CollectionView.call(this, _.extend({}, options, { collection: shown, nodes }));
+    },
+    onRender() {
+      this.updateShowMore();
+    },
+    /** Adds the next page of nodes below those shown. */
+    showMore(event) {
+      // A nested level's button click bubbles up to every level above it; only its own acts.
+      if (event && event.currentTarget.parentNode !== this.ownLine()) return;
+      const nodes = this.getOption('nodes');
+      const from = this.collection.length;
+      const next = nodes.slice(from, from + PrintLab.STRUCTURE_PAGE_SIZE);
+      if (next.length === 0) return;
+      this.collection.add(next);
+      const button = this.updateShowMore();
+      // While there is more, focus stays on the button, so Enter shows the next page again.
+      // Once the button is gone, focus goes to the first node it added, not to the page.
+      if (!button) {
+        const first = this.children.findByModel(next[0]);
+        first.el.setAttribute('tabindex', '-1');
+        first.el.focus();
+      }
+    },
+    /** Sets the button's text, or removes it once every node is shown. Returns the button. */
+    updateShowMore() {
+      const line = this.ownLine();
+      if (!line) return null;
+      const total = this.getOption('nodes').length;
+      const shown = this.collection.length;
+      if (shown >= total) {
+        line.remove();
+        return null;
+      }
+      const button = line.querySelector('.show-more');
+      const count = Math.min(PrintLab.STRUCTURE_PAGE_SIZE, total - shown);
+      button.textContent = 'Show ' + count.toLocaleString('en-US') + ' more (' +
+        shown.toLocaleString('en-US') + ' of ' + total.toLocaleString('en-US') + ' shown)';
+      return button;
+    },
+    /** This level's "show more" line, not one of a nested level's. */
+    ownLine() {
+      return this.el.querySelector(':scope > .show-more-line');
     },
   });
 

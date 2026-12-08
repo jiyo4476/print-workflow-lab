@@ -6,7 +6,9 @@ import dev.yjimmy.printlab.workflow.Step;
 import dev.yjimmy.printlab.workflow.rules.Condition;
 import dev.yjimmy.printlab.workflow.rules.RuleParser;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.regex.Pattern;
 
@@ -32,6 +34,13 @@ public final class RouteDocumentsStep implements Step {
 
     /** Queue names become folder names, so they're kept to safe characters. */
     static final Pattern QUEUE_NAME = Pattern.compile("[A-Za-z0-9][A-Za-z0-9._-]*");
+
+    /** Windows device names, which can't be folders, with or without an extension. */
+    private static final Pattern DEVICE_NAME =
+            Pattern.compile("(?i)(con|prn|aux|nul|com[1-9]|lpt[1-9])(\\..*)?");
+
+    /** A name like the files WriteOutput numbers ({@code 00001.pdf}) in the job's folder. */
+    private static final Pattern OUTPUT_FILE_NAME = Pattern.compile("\\d{5,}\\..*");
 
     private record Route(String queue, Condition when) {}
 
@@ -64,6 +73,11 @@ public final class RouteDocumentsStep implements Step {
         }
         String fallback = params.string("default", null);
         this.defaultQueue = fallback == null ? null : checkQueueName(fallback);
+        List<String> queues = new ArrayList<>(routes.stream().map(Route::queue).toList());
+        if (defaultQueue != null) {
+            queues.add(defaultQueue);
+        }
+        checkQueuesDiffer(queues);
     }
 
     static String checkQueueName(String queue) {
@@ -72,7 +86,36 @@ public final class RouteDocumentsStep implements Step {
                     + "' may only use letters, digits, '.', '_' and '-', and must start with a"
                     + " letter or digit");
         }
+        if (queue.endsWith(".")) {
+            // Windows drops a trailing dot, so "standard." would be the folder "standard".
+            throw new IllegalArgumentException("Queue name '" + queue + "' must not end with '.'");
+        }
+        if (DEVICE_NAME.matcher(queue).matches()) {
+            throw new IllegalArgumentException("Queue name '" + queue
+                    + "' is a Windows device name, which can't be a folder");
+        }
+        if (queue.equalsIgnoreCase(WriteOutputStep.CSV_NAME)
+                || OUTPUT_FILE_NAME.matcher(queue).matches()) {
+            throw new IllegalArgumentException("Queue name '" + queue
+                    + "' would clash with a file WriteOutput writes in the job's output folder");
+        }
         return queue;
+    }
+
+    /**
+     * Fails if two of {@code queues} differ only in case: they'd be one folder on Windows and
+     * macOS, and two on Linux, so the output would depend on where it ran.
+     */
+    static void checkQueuesDiffer(Iterable<String> queues) {
+        Map<String, String> byLowerCase = new HashMap<>();
+        for (String queue : queues) {
+            String seen = byLowerCase.putIfAbsent(queue.toLowerCase(Locale.ROOT), queue);
+            if (seen != null && !seen.equals(queue)) {
+                throw new IllegalArgumentException("Queue names '" + seen + "' and '" + queue
+                        + "' differ only in case, so they'd share a folder on some systems;"
+                        + " use one spelling");
+            }
+        }
     }
 
     /** Sets each document's queue from its properties, so a rerun gives the same queues. */

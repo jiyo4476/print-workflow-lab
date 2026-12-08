@@ -72,6 +72,12 @@
   /** Expand all is off above this many nodes: drawing that many at once freezes the page. */
   PrintLab.EXPAND_ALL_NODE_LIMIT = 5000;
 
+  /**
+   * Each level of the tree draws at most this many nodes at a time, then offers a button for
+   * the next page, so opening one node with thousands of children stays quick.
+   */
+  PrintLab.STRUCTURE_PAGE_SIZE = 500;
+
   /** How many nodes a tree holds, counting every level. */
   PrintLab.countStructureNodes = function countStructureNodes(nodes) {
     let count = 0;

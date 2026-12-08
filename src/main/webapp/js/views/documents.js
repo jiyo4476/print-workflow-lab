@@ -158,23 +158,35 @@
       };
     },
 
-    /** What has the focus here, as a selector that will find its replacement, or null. */
-    focusedSelector() {
+    /**
+     * What has the focus here, as {selector, attribute, value}: its replacement is the element
+     * matching the selector whose attribute has that value. The value is compared, never put
+     * into a selector, because it comes from the data (a queue name may hold a quote).
+     */
+    focusedTarget() {
       const focused = this.el.ownerDocument.activeElement;
       if (!this.el.contains(focused)) return null;
       if (focused.classList.contains('queue-tab')) {
-        return '.queue-tab[data-queue="' + focused.getAttribute('data-queue') + '"]';
+        return { selector: '.queue-tab', attribute: 'data-queue',
+          value: focused.getAttribute('data-queue') };
       }
       if (focused.classList.contains('select-document')) {
-        return '.select-document[value="' + focused.value + '"]';
+        return { selector: '.select-document', attribute: 'value',
+          value: focused.getAttribute('value') };
       }
       const href = focused.getAttribute('href');
-      return href ? 'a[href="' + href + '"]' : null;
+      return href ? { selector: 'a[href]', attribute: 'href', value: href } : null;
+    },
+
+    /** The element a focusedTarget() describes, or null. */
+    findTarget(target) {
+      return [...this.el.querySelectorAll(target.selector)]
+        .find((el) => el.getAttribute(target.attribute) === target.value) || null;
     },
 
     /** Called before the documents are replaced, which removes the rows and any focus in them. */
     rememberFocus() {
-      this.focusToRestore = this.focusedSelector();
+      this.focusToRestore = this.focusedTarget();
     },
 
     /**
@@ -191,7 +203,8 @@
       }
       this.render();
       if (!focus) return;
-      (this.el.querySelector(focus) || this.el.querySelector('.queue-tab')).focus();
+      const target = this.findTarget(focus) || this.el.querySelector('.queue-tab');
+      if (target) target.focus();
     },
 
     /** Filters the rows to one queue ('' for all). The tabs are re-marked, not re-rendered. */
