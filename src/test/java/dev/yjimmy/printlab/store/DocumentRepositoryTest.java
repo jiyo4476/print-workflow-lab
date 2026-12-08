@@ -70,6 +70,23 @@ public class DocumentRepositoryTest {
     }
 
     @Test
+    public void propertiesComeBackInTheOrderTheyWereSaved() throws Exception {
+        Map<String, String> props = new java.util.LinkedHashMap<>();
+        props.put("zip", "80202");
+        props.put("accountNumber", "111");
+        props.put("name", "AVERY");
+        props.put("format", "pdf");
+        try (Connection c = db.connect()) {
+            addJob(c, "j1");
+            documents.replaceAll(c, "j1", List.of(new Document(1, Path.of("d1.pdf"), props, 1)));
+
+            assertThat(documents.findByJob(c, "j1").get(0).properties().keySet())
+                    .as("documents.csv columns follow this order, so a reload must keep it")
+                    .containsExactly("zip", "accountNumber", "name", "format");
+        }
+    }
+
+    @Test
     public void findByPropertyValue() throws Exception {
         try (Connection c = db.connect()) {
             addJob(c, "j1");

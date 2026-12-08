@@ -17,13 +17,26 @@ import java.util.Deque;
  * <p>The text state parameters ({@code Tc} ... {@code Ts}) belong to the graphics state, so
  * {@code q}/{@code Q} saves and restores them; the text matrix and text line matrix don't, and
  * {@code BT} resets both to the identity. A {@code Q} with nothing saved is ignored, as viewers
- * do. An operator with the wrong operands fails with its offset.
+ * do. An operator with the wrong operands fails with its offset. Saves nest at most
+ * {@value #MAX_DEPTH} deep.
+ *
+ * <p>{@code Tf} records the font's name; the caller, which has the resources, adds the font
+ * dictionary that name stands for at that moment ({@link #setFont}), and it is saved and restored
+ * with the rest.
  */
 public final class GraphicsState {
 
+    /**
+     * How deep {@code q} (and the forms drawn, which save the state too) may nest. Each save
+     * keeps a copy of the state, so without a limit a page of nothing but {@code q} (2 bytes
+     * each, well inside the content limit, and a few hundred bytes deflated) fills the heap;
+     * real pages nest a few levels. Deeper fails with {@link UnsupportedContentException}.
+     */
+    public static final int MAX_DEPTH = 1_000;
+
     /** What {@code q} saves. {@code horizontalScaling} is {@code Tz / 100}. */
     private record Saved(Matrix ctm, double charSpacing, double wordSpacing, double horizontalScaling,
-            double leading, String fontName, double fontSize, double rise) {
+            double leading, String fontName, PdfDictionary font, double fontSize, double rise) {
     }
 
     private Matrix ctm = Matrix.IDENTITY;
@@ -32,6 +45,7 @@ public final class GraphicsState {
     private double horizontalScaling = 1;
     private double leading;
     private String fontName;
+    private PdfDictionary font;
     private double fontSize;
     private double rise;
 
@@ -42,7 +56,7 @@ public final class GraphicsState {
     /** Updates the state for {@code op}; operators that don't change it are ignored. */
     public void apply(Operation op) {
         switch (op.operator()) {
-            case "q" -> save();
+            case "q" -> save("'q' is nested more than " + MAX_DEPTH + " deep, at offset " + op.offset());
             case "Q" -> restore();
             case "cm" -> ctm = matrix(op).multiply(ctm);
             case "BT" -> {
@@ -59,8 +73,9 @@ public final class GraphicsState {
                 if (!(op.operands().get(0) instanceof PdfName name)) {
                     throw bad(op, "a font name and a size");
                 }
-                fontName = name.name();
                 fontSize = number(op, 1, 2);
+                fontName = name.name();
+                font = null; // Until the caller looks the name up and calls setFont.
             }
             case "Td" -> moveLine(number(op, 0, 2), number(op, 1, 2));
             case "TD" -> {
@@ -88,9 +103,21 @@ public final class GraphicsState {
         }
     }
 
-    /** Saves the graphics state, as {@code q} does; a form XObject is drawn between this and {@link #restore}. */
+    /**
+     * Saves the graphics state, as {@code q} does; a form XObject is drawn between this and
+     * {@link #restore}.
+     *
+     * @throws UnsupportedContentException if it is already saved {@value #MAX_DEPTH} deep
+     */
     public void save() {
-        stack.push(new Saved(ctm, charSpacing, wordSpacing, horizontalScaling, leading, fontName, fontSize, rise));
+        save("a form XObject's graphics state is saved more than " + MAX_DEPTH + " deep");
+    }
+
+    private void save(String tooDeep) {
+        if (stack.size() >= MAX_DEPTH) {
+            throw new UnsupportedContentException(tooDeep);
+        }
+        stack.push(new Saved(ctm, charSpacing, wordSpacing, horizontalScaling, leading, fontName, font, fontSize, rise));
     }
 
     /** Restores the last saved state, as {@code Q} does; nothing saved, nothing happens. */
@@ -103,6 +130,7 @@ public final class GraphicsState {
             horizontalScaling = s.horizontalScaling();
             leading = s.leading();
             fontName = s.fontName();
+            font = s.font();
             fontSize = s.fontSize();
             rise = s.rise();
         }
@@ -164,6 +192,20 @@ public final class GraphicsState {
     /** The font's name in the resources ({@code F1} for {@code /F1 10 Tf}), or null before any {@code Tf}. */
     public String fontName() {
         return fontName;
+    }
+
+    /**
+     * The font dictionary the last {@code Tf} chose, or null if none was set. Keeping the font, not
+     * only its name, matters: a form XObject inherits it (ISO 32000-1, 8.10.1), while the form's
+     * own resources may use the same name for another font or have no fonts at all.
+     */
+    public PdfDictionary font() {
+        return font;
+    }
+
+    /** Sets the font that {@link #fontName()} names in the resources current at {@code Tf}; null if none. */
+    public void setFont(PdfDictionary font) {
+        this.font = font;
     }
 
     public double fontSize() {

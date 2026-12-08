@@ -28,6 +28,11 @@ import org.apache.pdfbox.pdmodel.common.PDRectangle;
  * ({@code [width, height]} in points, the box the symbol is scaled into, keeping square modules).
  * {@code symbology} is optional and must be {@code datamatrix}, the only one so far.
  *
+ * <p>{@code ${sequence}} is the document's place in the whole job (mailing order after presort);
+ * {@code ${queuePosition}} is its place in its own queue, which is its own print file. After
+ * routing, an inserter running one queue's print file needs {@code ${queuePosition}}: the job
+ * order has a gap wherever a document went to another queue, which reads as a missing piece.
+ *
  * <p>The barcode is drawn as vector shapes: one filled rectangle per run of dark modules in each
  * row, in the page's content stream, so it prints with sharp edges at any size. The clear space
  * around the symbol is the workflow designer's to leave: nothing is drawn in it.
@@ -76,8 +81,9 @@ public final class AddBarcodeStep implements Step {
         // Stamp everything first, then swap the stamped copies in: if one document fails, the
         // job's document list is left exactly as it was.
         List<Document> stamped = new ArrayList<>();
+        Map<String, Integer> queuePositions = new HashMap<>();
         for (Document doc : job.documents()) {
-            stamped.add(stamp(job, doc));
+            stamped.add(stamp(job, doc, queuePosition(doc, queuePositions)));
         }
         List<Document> documents = job.documents();
         for (int i = 0; i < documents.size(); i++) {
@@ -85,7 +91,18 @@ public final class AddBarcodeStep implements Step {
         }
     }
 
-    private Document stamp(Job job, Document doc) throws IOException {
+    /**
+     * The document's 1-based position within its queue, counting the job's documents in order:
+     * the number {@link WriteOutputStep} gives its file ({@code standard/00003.pdf} is 3) and its
+     * {@code position} column, so it runs 1..n with no gaps in each queue's print file. Documents
+     * with no queue are counted together, as WriteOutput writes them together.
+     */
+    private static int queuePosition(Document doc, Map<String, Integer> positions) {
+        String queue = doc.property(RouteDocumentsStep.QUEUE);
+        return positions.merge(queue == null ? "" : queue, 1, Integer::sum);
+    }
+
+    private Document stamp(Job job, Document doc, int queuePosition) throws IOException {
         if (!".pdf".equals(WriteOutputStep.extension(doc.file()))) {
             throw new IllegalStateException("Document " + doc.sequence() + " is not a PDF; "
                     + "AddBarcode stamps PDF documents only");
@@ -101,6 +118,7 @@ public final class AddBarcodeStep implements Step {
                 Map<String, String> values = new HashMap<>(doc.properties());
                 values.put("jobId", job.id());
                 values.put("sequence", String.valueOf(doc.sequence()));
+                values.put("queuePosition", String.valueOf(queuePosition));
                 values.put("page", String.valueOf(page));
                 values.put("pageCount", String.valueOf(pageCount));
                 String value = template.render(values, doc.sequence());

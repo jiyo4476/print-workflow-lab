@@ -75,7 +75,8 @@ public final class SimpleFont {
         PdfDictionary descriptor = pdf.resolve(font.get("FontDescriptor")) instanceof PdfDictionary d
                 ? d : PdfDictionary.of();
         boolean builtInEncoding = "Symbol".equals(standard) || "ZapfDingbats".equals(standard)
-                || (pdf.resolve(descriptor.get("Flags")) instanceof PdfNumber flags && (flags.intValue() & 4) != 0)
+                || (pdf.resolve(descriptor.get("Flags")) instanceof PdfNumber flags
+                        && (whole(label, "Flags", flags) & 4) != 0)
                 || descriptor.get("FontFile") != null || descriptor.get("FontFile2") != null
                 || descriptor.get("FontFile3") != null;
         SimpleFont result = new SimpleFont(label, encoding(pdf, label, font.get("Encoding"), builtInEncoding));
@@ -86,7 +87,7 @@ public final class SimpleFont {
             } else if (isStandard) {
                 result.afmWidths(standard);
             }
-            int first = pdf.resolve(font.get("FirstChar")) instanceof PdfNumber n ? n.intValue() : 0;
+            int first = pdf.resolve(font.get("FirstChar")) instanceof PdfNumber n ? whole(label, "FirstChar", n) : 0;
             for (int i = 0; i < array.size(); i++) {
                 int code = first + i;
                 if (code >= 0 && code < 256 && pdf.resolve(array.get(i)) instanceof PdfNumber w) {
@@ -194,6 +195,12 @@ public final class SimpleFont {
 
     private static String name(PdfObject object) {
         return object instanceof PdfName n ? n.name() : null;
+    }
+
+    /** {@code number} as an int: whole reals such as {@code 32.0} are read, as PDFBox reads them. */
+    private static int whole(String font, String key, PdfNumber number) {
+        return number.wholeIntValue().orElseThrow(
+                () -> unsupported(font, "/" + key + " " + number + " isn't a whole number"));
     }
 
     private static UnsupportedContentException unsupported(String font, String why) {

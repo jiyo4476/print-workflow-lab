@@ -7,9 +7,12 @@ import dev.yjimmy.printlab.workflow.JobSummaryWriter;
 import java.io.IOException;
 import java.nio.file.DirectoryStream;
 import java.nio.file.FileAlreadyExistsException;
+import java.nio.file.FileSystemException;
 import java.nio.file.Files;
+import java.nio.file.LinkOption;
 import java.nio.file.NoSuchFileException;
 import java.nio.file.Path;
+import java.nio.file.attribute.BasicFileAttributes;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.Supplier;
@@ -27,6 +30,13 @@ import org.slf4j.LoggerFactory;
  * first: if it can't be moved (still locked by the program copying it, say), the claim fails and
  * both stay in the hot folder for the watcher to retry, so a ticket is never left behind for a
  * later input of the same name.
+ *
+ * <p>Only plain files are claimed. An input or ticket that is a symbolic link (or a Windows
+ * junction or other reparse point, a device, a pipe) is refused, and both stay where they are: a
+ * link in a hot folder could otherwise make the app read, and publish through the API, any file
+ * the process can read (a ticket linked to {@code /proc/1/environ}, say). The check is made again
+ * on what arrived in the work folder, which only the app writes to, so swapping a file for a link
+ * between the check and the move doesn't get one through.
  */
 public final class JobIntake {
 
@@ -80,15 +90,28 @@ public final class JobIntake {
         }
         Path ticket = null;
         Path claimedTicket = null;
-        Path input;
+        Path input = null;
         try {
+            requirePlainFile(file);
             ticket = findTicket(expected);
+            if (ticket != null) {
+                requirePlainFile(ticket);
+            }
             claimedTicket = claimJobTicket(ticket, workDir,
                     SetJobPropsFromTextFileStep.ticketFor(file.resolveSibling(name))
                             .getFileName().toString());
             input = Files.move(file, workDir.resolve(name));
+            // Again, now that nobody else can change them: either may have been swapped for a
+            // link after the first check.
+            requirePlainFile(input);
+            if (claimedTicket != null) {
+                requirePlainFile(claimedTicket);
+            }
         } catch (IOException | RuntimeException e) {
             try {
+                if (input != null) {
+                    Files.move(input, file);
+                }
                 if (claimedTicket != null) {
                     Files.move(claimedTicket, ticket);
                 }
@@ -121,7 +144,7 @@ public final class JobIntake {
         }
         // The ticket first: the watcher may pick the input up the moment it's back.
         Path targetTicket = SetJobPropsFromTextFileStep.ticketFor(target);
-        boolean movedTicket = Files.isRegularFile(ticket);
+        boolean movedTicket = Files.isRegularFile(ticket, LinkOption.NOFOLLOW_LINKS);
         if (movedTicket) {
             Files.move(ticket, targetTicket);
         }
@@ -148,23 +171,62 @@ public final class JobIntake {
     }
 
     /**
+     * True for a plain file, judged without following links: false for a symbolic link (whatever
+     * it points at), a Windows junction or other reparse point, a directory, a device or a pipe,
+     * and for nothing at all.
+     */
+    public static boolean isPlainFile(Path path) {
+        try {
+            return Files.readAttributes(path, BasicFileAttributes.class,
+                    LinkOption.NOFOLLOW_LINKS).isRegularFile();
+        } catch (IOException e) {
+            return false;
+        }
+    }
+
+    /**
+     * @throws NoSuchFileException if nothing is there
+     * @throws FileSystemException if something is there but isn't a plain file
+     */
+    private static void requirePlainFile(Path path) throws IOException {
+        BasicFileAttributes attributes = Files.readAttributes(path, BasicFileAttributes.class,
+                LinkOption.NOFOLLOW_LINKS);
+        if (!attributes.isRegularFile()) {
+            throw new FileSystemException(path.toString(), null, "refused: "
+                    + (attributes.isSymbolicLink() ? "a symbolic link" : "not a plain file")
+                    + "; only plain files are claimed from a hot folder (no link is followed)");
+        }
+    }
+
+    /**
      * The ticket {@code expected} names, ignoring case in its name as the watcher does (so
-     * {@code run.pdf.JOBPROPS} counts on Linux too), or null if there is none.
+     * {@code run.pdf.JOBPROPS} counts on Linux too), or null if there is none. Anything but a
+     * directory counts, links included, so that a linked ticket is refused with its input rather
+     * than skipped (and left behind for a later input of the same name).
      */
     static Path findTicket(Path expected) throws IOException {
-        if (Files.isRegularFile(expected)) {
+        if (isTicketCandidate(expected)) {
             return expected;
         }
         String name = expected.getFileName().toString();
         try (DirectoryStream<Path> siblings = Files.newDirectoryStream(expected.getParent(),
                 path -> path.getFileName().toString().equalsIgnoreCase(name))) {
             for (Path sibling : siblings) {
-                if (Files.isRegularFile(sibling)) {
+                if (isTicketCandidate(sibling)) {
                     return sibling;
                 }
             }
         }
         return null;
+    }
+
+    private static boolean isTicketCandidate(Path path) {
+        try {
+            return !Files.readAttributes(path, BasicFileAttributes.class,
+                    LinkOption.NOFOLLOW_LINKS).isDirectory();
+        } catch (IOException e) {
+            return false;
+        }
     }
 
     /**

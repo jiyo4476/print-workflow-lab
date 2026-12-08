@@ -95,7 +95,9 @@ metadata (PRD-10) are more reliable than reading text off the page.
   (`G`, `RGB`, `CMYK`, an `I` indexed array) or 1 for `/IM true`; otherwise, or when no `EI`
   follows the data at that size, the first `EI` with white space before it, white space, a
   delimiter or the end after it, then no control bytes but white space in the next 32 bytes
-  (bytes past 0x7F are allowed: WinAnsi strings are written raw) and a token that lexes. For a
+  (bytes past 0x7F are allowed: WinAnsi strings are written raw) and a token that lexes within
+  those 32 bytes (one cut off by them, such as a long string, counts; lexing to the end of the
+  content made the scan quadratic on many `EI (` candidates). For a
   known size, CR LF after `ID` is accepted as the separator. A named color space (from the page
   resources) falls back to the scan; 9b can look it up.
 - **Limits.** At most 1,000 operands per operator and 100,000 items in an array or dictionary
@@ -122,7 +124,13 @@ metadata (PRD-10) are more reliable than reading text off the page.
   (`Tc`, `Tw`, `Tz`, `TL`, `Tf`, and `Ts`, which costs nothing), and the text and text line
   matrices. `q`/`Q` saves the text state parameters (they're part of the graphics state, 8.4)
   but not the text matrices; `BT` resets those. A `Q` with nothing saved is ignored, as viewers
-  do. A state operator with the wrong operands fails with its offset.
+  do. A state operator with the wrong operands fails with its offset. `q` (and drawing a form,
+  which saves the state too) nests at most 1,000 deep, else `UnsupportedContentException`: each
+  save copies the state, so a page of nothing but `q`, tiny when deflated, filled the heap. `Tf` looks its font up in
+  the resources current when it runs, and the state keeps that font object, not just its name:
+  a form XObject inherits the font (8.10.1), so text a form shows without its own `Tf` uses its
+  caller's font even when the form's resources give the same name to another font, as PDFBox
+  does.
 - **`Matrix` follows the spec's row-vector convention**: `a.multiply(b)` applies `a` first, so
   `cm` is `new × CTM` and a glyph's text rendering matrix is `[Tfs×Th 0 0 Tfs 0 Trise] × Tm × CTM`.
 - **Widths**: a font's `/FirstChar` and `/Widths` (then `/MissingWidth`, else 0); a Standard 14
@@ -142,13 +150,18 @@ metadata (PRD-10) are more reliable than reading text off the page.
   encoding), a non-standard font without `/Widths`. Pages with `/Rotate` other than 0, and text
   that `cm`, `Tm` or a form's `/Matrix` turns off a horizontal left-to-right baseline, are
   reported too (skewed and upside-down text is read). `ToUnicode` maps aren't read.
+  Where an integer belongs (`/Rotate`, `/Flags`, `/FirstChar`, a `/Differences` code), a whole
+  real such as `0.0` or `32.0` is read as PDFBox reads it (`PdfNumber.wholeIntValue`); a
+  fraction or a value past an `int` is reported the same way, never an `ArithmeticException`, so
+  `dump-text` ends with `% stopped:`.
 - **Form XObjects are followed** (with their `/Matrix` and `/Resources`, 20 levels deep at most,
   so a form that draws itself fails): text inside a form is region text like any other, and
   PDFBox reads it, so skipping it would silently lose index values. The page and every form
   draw together may come to 256 MiB of content and a page to 1,000,000 glyphs, so forms that
   draw each other many times over fail instead of exhausting memory.
 - **Page coordinates**: x from the left of the crop box (else the media box), y down from its
-  top, the same coordinates PDFBox's `TextPosition.getX()`/`getY()` use.
+  top, the same coordinates PDFBox's `TextPosition.getX()`/`getY()` use. The crop box is first
+  clipped to the media box (14.11.2), as PDFBox's `PDPage.getCropBox()` clips it.
 - **Which glyphs a region holds**: those whose baseline start point is inside the rectangle
   (`Rectangle2D.contains`: left and top edges in, right and bottom out), PDFBox's rule, so the
   two agree. Fake bold (the same text again within a third of its width) is read once, as
@@ -181,6 +194,7 @@ metadata (PRD-10) are more reliable than reading text off the page.
 - Unit — `ContentStreamParserTest` (9a): `operandsAttachToFollowingOperator`,
   `tjArrayWithKerningNumbers`, `inlineImageContainingEiBytesIsSkipped`,
   `inlineImageLengthIsUsedWhenGiven`, `filteredInlineImageEndsAtTheEiFollowedByContent`,
+  `manyEiCandidatesFailInLinearTime`, `eiFollowedByALongStringEndsTheImage`,
   `imageParametersGiveTheDataSize`, `malformedInlineImagesFailWithTheirOffset`,
   `malformedContentFailsWithItsOffset`
 - Differential — `ContentStreamVsPdfBoxTest` (9a): `generatedStatementsParseAsPdfBoxParsesThem`;
@@ -190,11 +204,14 @@ metadata (PRD-10) are more reliable than reading text off the page.
   `unmatchedAndUnknownOperatorsAreNoted`
 - Unit — `GraphicsStateTest`: `qAndQRestoreState`, `cmConcatenatesInCorrectOrder`,
   `tdMovesLineMatrix`, `tStarUsesLeading`, `textRenderingMatrixScalesAndRises`,
-  `wrongOperandsFailWithTheirOffset`
+  `wrongOperandsFailWithTheirOffset`, `fontSetAfterTfIsSavedAndRestored`,
+  `qNestedPastTheLimitFails`; `DumpTextTest.qNestedTooDeepStopsTheDumpWithANote`
 - Unit — `TextPositionTest`: `accountNumberFoundAtGeneratorPosition`,
   `tjKerningShiftsFollowingGlyphs`, `glyphsAdvanceByTheirAfmWidths`,
   `charAndWordSpacingAndHorizontalScaling`, `ctmAndCropBoxMoveTheOrigin`,
-  `textInAFormXObjectIsFound`, `widthsArrayAndDifferencesAreRead`,
+  `cropBoxIsClippedToTheMediaBox`,
+  `textInAFormXObjectIsFound`, `formWithoutTfUsesTheFontThePageChose`,
+  `fontAFormSetsIsUndoneAfterTheForm`, `widthsArrayAndDifferencesAreRead`,
   `standard14CodesOutsideWidthsUseTheAfm`, `formsDrawnOverAndOverFailPastTheContentLimit`
 - Unit — `RegionTextExtractorTest`: `aGlyphBelongsWhereItsBaselineStarts`,
   `overlappingRegionsEachGetTheirGlyphs`, `linesAreInReadingOrder`, `wordGapsBecomeSpaces`,
@@ -205,7 +222,9 @@ metadata (PRD-10) are more reliable than reading text off the page.
 - Workflow — `BuiltinExtractorWorkflowTest.documentsCsvIsIdenticalWithEitherExtractor`
 - Limitation — `TextPositionTest.cidFontReportedAsUnsupportedNotGarbled`,
   `otherFontsTheExtractorCantReadAreReported`, `builtInEncodingsAreReportedNotGuessed`,
-  `rotatedPagesAreReported`, `textThatIsNotHorizontalIsReported`;
+  `rotatedPagesAreReported`, `textThatIsNotHorizontalIsReported`,
+  `wholeRealNumbersAreReadAsIntegers`, `fractionalOrHugeIntegersAreReported`;
+  `DumpTextTest.fractionalRotateStopsTheDumpWithANote`;
   `SplitPdfStepTest.builtinExtractorFailsOnAPageItCantRead`
 
 ## Risks and open questions

@@ -22,6 +22,7 @@ public class JobsApiTest extends ApiTestBase {
 
         assertThat(response.statusCode()).isEqualTo(200);
         assertThat(response.headers().firstValue("Cache-Control")).hasValue("no-store");
+        assertThat(response.headers().firstValue("X-Content-Type-Options")).hasValue("nosniff");
         assertThat(response.body()).contains("\"id\":\"job-c\"").contains("\"id\":\"job-b\"");
         assertThat(ids(response.body())).containsExactly("job-c", "job-b", "job-a");
     }

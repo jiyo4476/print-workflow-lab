@@ -59,6 +59,10 @@ pipeline {
                 description: 'Deploy a main build to Docker (dind) after the tests pass')
         string(name: 'HOST_PORT', defaultValue: '8086',
                 description: 'Port the app is published on, on the dind daemon')
+        // The app answers only localhost and these Host names (DNS rebinding, PRD-14). `docker`
+        // is the name Jenkins reaches it by; add any name people browse to it with.
+        string(name: 'ALLOWED_HOSTS', defaultValue: 'docker',
+                description: 'Host names the deployed app answers besides localhost, comma-separated (PRINTLAB_ALLOWED_HOSTS); must include docker for the smoke test')
     }
 
     // Checks GitHub for new commits every ~5 minutes. Polling starts after the first build.
@@ -168,11 +172,14 @@ pipeline {
                 PRINTLAB_TEST_POSTGRES_USER = 'postgres'
             }
             steps {
-                // The same repository tests the H2 build runs, now against real PostgreSQL. Each
-                // test gets its own schema, which the JVM drops when the tests finish.
+                // Every store and web test (the ones that use TestDatabases, and the rest of those
+                // packages, which are quick), now against real PostgreSQL. A whole package, not a
+                // list of classes, so a new database test can't be left out. Each test gets its
+                // own schema, which the JVM drops when the tests finish; requirePostgres makes a
+                // missing URL fail instead of quietly running on H2.
                 sh '''
                     export PRINTLAB_TEST_POSTGRES_PASSWORD="$(cat .pg-password)"
-                    ./mvnw -B -Dmaven.repo.local="$MAVEN_USER_HOME/repository"                         -Dtest='MigrationTest,JobRepositoryTest,DocumentRepositoryTest,JdbcJobStoreTest,PersistentWorkflowTest'                         -DfailIfNoTests=false test
+                    ./mvnw -B -Dmaven.repo.local="$MAVEN_USER_HOME/repository"                         -Dtest='dev.yjimmy.printlab.store.**.*Test,dev.yjimmy.printlab.web.**.*Test'                         -Dprintlab.test.requirePostgres=true test
                 '''
             }
         }
@@ -243,6 +250,10 @@ pipeline {
 
         stage('Deploy') {
             when { expression { deploys() } }
+            environment {
+                // The build that first adds the parameter may not have it yet.
+                PRINTLAB_ALLOWED_HOSTS = "${params.ALLOWED_HOSTS ?: env.DEPLOY_HOST}"
+            }
             steps {
                 script {
                     // If the new container can't start, the old one must come back up.
@@ -270,6 +281,7 @@ pipeline {
                                     --add-host "$DB_HOST:$db_ip" \
                                     -e PRINTLAB_DB_URL="$DB_URL" \
                                     -e PRINTLAB_DB_USER -e PRINTLAB_DB_PASSWORD \
+                                    -e PRINTLAB_ALLOWED_HOSTS \
                                     "$IMAGE_REPO:$BUILD_NUMBER"
                             '''
                         }

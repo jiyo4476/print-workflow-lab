@@ -64,7 +64,10 @@ to present and easy to check.
 - **FR-6** A `LICENSE` file (MIT) is added.
 - **FR-7** Compose publishes the app on `${PRINTLAB_PORT:-8080}`
   ([Q-09](../OPEN_QUESTIONS.md#q-09--host-port)). `PRINTLAB_PORT` is listed in `.env.example` and
-  `docs/DEMO.md`, and the smoke test reads the same variable.
+  `docs/DEMO.md`, and the smoke test reads the same variable. The app answers only
+  `localhost` and the names in `PRINTLAB_ALLOWED_HOSTS`, which Compose passes through and the
+  smoke test sets to its `SMOKE_HOST` (PRD-14 FR-11,
+  [Q-25](../OPEN_QUESTIONS.md#q-25--which-host-names-the-app-answers)).
 - **FR-8** Compose sets `PRINTLAB_HOME` to `/data` and bind-mounts the repository's `config/` and
   `workflows/` there, read-only. A clean clone therefore watches all three input devices in
   `config/input-devices.yaml` and offers reprint (`workflows/reprint.yaml`).
@@ -80,6 +83,10 @@ to present and easy to check.
 - **NFR-3** Every base image has an `arm64` variant, so PRD-20 can build the same Dockerfile for
   the k3s server. Structure the build stage so it can run on the build machine's platform
   (`FROM --platform=$BUILDPLATFORM`).
+- **NFR-4** The app runs as `printlab` (uid and gid 1000), not root
+  ([Q-23](../OPEN_QUESTIONS.md#q-23--links-and-special-files-in-hot-folders)). Compose sets
+  `user: ${PRINTLAB_UID:-1000}:${PRINTLAB_GID:-1000}` for Linux hosts whose user isn't 1000, and
+  the smoke test makes the data folders itself so Docker doesn't make them as root.
 
 ## Design notes
 
@@ -113,6 +120,9 @@ to present and easy to check.
   PDF splitters are best given about 64 MB + 1.8 KB per object of the input file (README, "Memory
   and large files"); with less they warn, and if the heap runs out the job fails with the heap to
   ask for.
+- The image sets Tomcat's `ErrorReportValve` to `showReport="false" showServerInfo="false"`,
+  so even the error pages Tomcat writes itself (for requests it refuses before the app sees
+  them) don't name its version. The app's own errors never use that page (PRD-14 FR-11).
 - The Dockerfile's build stage runs `./mvnw -B -DskipTests package`. Tests run in the normal CI
   job, not in the image build.
 - The smoke test script:
@@ -146,6 +156,10 @@ Decisions for this PR are tracked in [`docs/OPEN_QUESTIONS.md`](../OPEN_QUESTION
 
 - **Decided (Q-09):** port 8080 is often taken on developer machines (it was during the
   scaffold's manual check), so the host port is `${PRINTLAB_PORT:-8080}` (FR-7).
+- **Decided (Q-23):** a security review found that a job ticket that was a symbolic link (to
+  `/proc/1/environ`) put the container's environment, the database password included, into the
+  job's properties on the API, read by Tomcat running as root. Intake now refuses links, the
+  ticket step opens its file without following one, and the image runs as uid 1000 (NFR-4).
 
 ## Definition of done
 

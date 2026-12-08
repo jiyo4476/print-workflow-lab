@@ -173,8 +173,18 @@ public final class OverlayWriter {
                 int id = data[t + 1] & 0xFF;
                 int type = triplet >= 3 ? data[t + 2] & 0xFF : -1;
                 if (id == TRIPLET_FQN && type == FQN_OVERLAY_REFERENCE) {
+                    // Length, ID, type, format, then the 8-byte name.
+                    if (triplet < 4 + NAME_LENGTH) {
+                        throw new IllegalArgumentException("an MPO overlay name triplet is too"
+                                + " short for an 8-byte name (length " + triplet + ")");
+                    }
                     overlay = name(data, t + 4);
                 } else if (id == TRIPLET_RESOURCE_LOCAL_ID && type == LID_PAGE_OVERLAY) {
+                    // Length, ID, type, then the local ID.
+                    if (triplet < 4) {
+                        throw new IllegalArgumentException("an MPO local ID triplet is too short"
+                                + " for its ID (length " + triplet + ")");
+                    }
                     localId = data[t + 3] & 0xFF;
                 }
                 t += triplet;

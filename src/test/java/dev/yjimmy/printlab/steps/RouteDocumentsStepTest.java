@@ -100,6 +100,46 @@ public class RouteDocumentsStepTest {
     }
 
     @Test
+    public void queueNamesTheFileSystemCannotKeepApartFailAtLoad() {
+        for (String name : List.of("nul", "NUL", "con.pdf", "Com1", "lpt9.txt", "aux", "prn",
+                "documents.csv", "Documents.CSV", "00001.pdf", "123456.afp", "standard.")) {
+            assertThat(assertThrows(IllegalArgumentException.class,
+                    () -> step(name, route("exceptions", BAD_ZIP))))
+                    .as(name).hasMessageContaining("Queue name '" + name + "'");
+        }
+    }
+
+    @Test
+    public void queueNamesThatOnlyLookReservedAreAllowed() {
+        addDocument("80202", "1");
+
+        step("console", route("com10", BAD_ZIP), route("nullable", THICK),
+                route("documents", Map.of("property", "x", "operator", "missing")),
+                route("12345", Map.of("property", "y", "operator", "missing")),
+                route("v1.2", Map.of("property", "z", "operator", "missing"))).execute(job);
+
+        assertThat(queues()).containsExactly("documents");
+    }
+
+    @Test
+    public void queueNamesThatDifferOnlyInCaseFailAtLoad() {
+        IllegalArgumentException e = assertThrows(IllegalArgumentException.class,
+                () -> step("standard", route("Standard", BAD_ZIP)));
+
+        assertThat(e).hasMessageContaining("'Standard'").hasMessageContaining("'standard'");
+    }
+
+    @Test
+    public void theSameQueueMayBeUsedByMoreThanOneRoute() {
+        addDocument("8020", "1");
+        addDocument("80202", "9");
+
+        step("standard", route("exceptions", BAD_ZIP), route("exceptions", THICK)).execute(job);
+
+        assertThat(queues()).containsExactly("exceptions", "exceptions");
+    }
+
+    @Test
     public void routesMustBeANonEmptyListOfQueueAndWhen() {
         assertThrows(IllegalArgumentException.class,
                 () -> new RouteDocumentsStep(Map.of("default", "standard")));

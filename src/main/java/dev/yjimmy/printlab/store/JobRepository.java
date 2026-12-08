@@ -65,11 +65,14 @@ public final class JobRepository {
             delete.executeUpdate();
         }
         try (PreparedStatement insert = c.prepareStatement(
-                "INSERT INTO job_properties (job_id, prop_name, prop_value) VALUES (?, ?, ?)")) {
+                "INSERT INTO job_properties (job_id, prop_name, prop_value, prop_order)"
+                        + " VALUES (?, ?, ?, ?)")) {
+            int order = 0;
             for (Map.Entry<String, String> e : Columns.fit(properties).entrySet()) {
                 insert.setString(1, jobId);
                 insert.setString(2, e.getKey());
                 insert.setString(3, e.getValue());
+                insert.setInt(4, order++);
                 insert.addBatch();
             }
             insert.executeBatch();
@@ -202,7 +205,7 @@ public final class JobRepository {
         Map<String, String> properties = new LinkedHashMap<>();
         try (PreparedStatement ps = c.prepareStatement("""
                 SELECT prop_name, prop_value FROM job_properties WHERE job_id = ?
-                ORDER BY prop_name""")) {
+                ORDER BY prop_order, prop_name""")) {
             ps.setString(1, jobId);
             try (ResultSet rs = ps.executeQuery()) {
                 while (rs.next()) {

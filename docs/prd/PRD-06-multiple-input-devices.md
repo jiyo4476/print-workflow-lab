@@ -50,13 +50,23 @@ with the review fixes, GitHub #17; this PR adds the multi-device ones.)
   moves with its input (`JobIntake`), and the device's workflow reads it with
   `SetJobPropsFromTextFile` in its receive phase. A ticket never matches a device's glob, so it's
   never started as a job of its own. `inputDevice` is set before the receive phase, so a
-  ticket line can't override it.
+  ticket line can't override it. Nor can a ticket set any other job property the app sets
+  (`parentJobId`, `outputDir`, `documentCount`, ...), and a line with a control character
+  fails the job ([Q-24](../OPEN_QUESTIONS.md#q-24--property-names-the-app-sets-itself);
+  `SetJobPropsFromTextFileStepTest.ticketCannotSetPropertiesTheAppSetsLater`,
+  `controlCharactersFailTheJobWithoutQuotingTheLine`).
 - A file still growing after about a minute is left for the next rescan, so it can't hold up the
   rest of its folder. An input named `error.txt` or `job.json` is renamed `input-<name>` when
   claimed (its ticket with it), so the app's own files can't overwrite it.
 - **FR-7** A device whose watcher fails (its folder deleted, unreadable or not creatable) is
   restarted after the rescan interval, not left stopped. A file claimed while the app is
   stopping goes back to its folder, so nothing is stranded in `work/`.
+- **FR-8** Only plain files are picked up
+  ([Q-23](../OPEN_QUESTIONS.md#q-23--links-and-special-files-in-hot-folders)). An input that is a
+  symbolic link (or a junction, a device, a pipe), or whose ticket is one, is left in the folder
+  and logged once while it stays; nothing is followed. `JobIntake` checks again (before the move
+  and on what reached the work folder), and `SetJobPropsFromTextFile` opens its ticket without
+  following a link and fails the job if it is one.
 
 **Non-functional**
 - **NFR-1** Watcher tests wait with a timeout and never use fixed sleeps.
@@ -88,12 +98,21 @@ case-insensitively on Windows); nested folders are allowed because watching isn'
   `duplicateDeviceNamesFail`, `twoDevicesOnTheSameFolderFail`, `nestedFoldersAreDifferentFolders`,
   `invalidGlobFails`, `missingFieldFailsNamingIt`, `emptyDeviceListFails`, `unknownKeyFails`
 - Unit — `HotFolderWatcherTest` (the basics landed in GitHub #17): new
-  `jobTicketsAreNeverHandedOffEvenWhenTheGlobMatches`, `unmatchedFileIsLoggedOnceWhileItStays`
+  `jobTicketsAreNeverHandedOffEvenWhenTheGlobMatches`, `unmatchedFileIsLoggedOnceWhileItStays`;
+  later `inputWaitsForItsTicketToStopGrowing`, `aFileIsHandedOffOnlyOnceItsSizeStopsChanging`,
+  `theWaitBetweenSizeChecksIsARealSleep`
 - Unit — `JobIntakeTest.claimForADeviceRecordsTheDevice`,
   `SetJobPropsFromTextFileStepTest.ticketCannotChangeWhatTheAppSetsAtIntake`, `AppDevicesTest.*`
 - Integration — `InputDevicesTest`: `pdfAndAfpDroppedInTheirFoldersRunTheirWorkflows`,
   `jobRecordsItsInputDevice`, `jobTicketTravelsWithItsInputOnAnyDevice`,
-  `badWorkflowFailsAtStartupNamingTheDevice`, `devicesSharingAFolderFailAtStartup`
+  `badWorkflowFailsAtStartupNamingTheDevice`, `devicesSharingAFolderFailAtStartup`,
+  `closeWaitsForARunningJobWithinItsTimeout`
+- Unit — links (FR-8; skipped where the process can't make a symlink, such as Windows without
+  Developer Mode, run on Linux in CI): `HotFolderWatcherTest.symlinkedInputIsLeftInTheFolderAndLoggedOnce`,
+  `inputWhoseTicketIsASymlinkIsLeftWithItsTicket`,
+  `JobIntakeTest.symlinkedInputIsRefusedAndLeftInTheHotFolder`,
+  `symlinkedTicketIsRefusedAndBothFilesStay`,
+  `SetJobPropsFromTextFileStepTest.ticketThatIsASymlinkFailsTheJobWithoutReadingIt`
 
 ## Risks and open questions
 

@@ -256,6 +256,28 @@ public class PdfParserTest {
     }
 
     @Test
+    public void dictionaryEntriesCountTowardsTheItemBudget() {
+        String six = "<< /A 1 /B 2 /C << /D 3 /E 4 /F 5 >> >>";
+        PdfParser parser = new PdfParser(ascii(six));
+        parser.limitTotalItems(6);
+        assertThat(parser.parseObject()).as("six entries in all is the limit")
+                .isInstanceOf(PdfDictionary.class);
+
+        PdfParser over = new PdfParser(ascii("<< /A 1 /B 2 /C << /D 3 /E 4 /F 5 /G 6 >> >>"));
+        over.limitTotalItems(6);
+        assertThat(assertThrows(PdfFormatException.class, over::parseObject))
+                .hasMessageContaining("object has more than 6 items");
+    }
+
+    @Test
+    public void siblingDictionariesDoNotCountAsNesting() {
+        String siblings = "[" + "<< /A 1 >> ".repeat(PdfParser.MAX_NESTING + 1) + "]";
+
+        assertEquals("dictionaries side by side", PdfParser.MAX_NESTING + 1,
+                ((PdfArray) parse(siblings)).size());
+    }
+
+    @Test
     public void streamMustFollowADictionary() {
         assertThat(assertThrows(PdfFormatException.class,
                 () -> parseIndirect("5 0 obj [1] stream\nabc\nendstream endobj")))

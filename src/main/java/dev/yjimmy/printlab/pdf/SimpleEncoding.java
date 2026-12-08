@@ -86,7 +86,9 @@ public final class SimpleEncoding {
         int code = -1;
         for (PdfObject item : differences.items()) {
             if (item instanceof PdfNumber n) {
-                code = n.intValue();
+                code = n.wholeIntValue().orElseThrow(() -> new UnsupportedContentException(
+                        "a font's /Differences array has code " + n + ", which isn't a whole number"
+                                + " that fits in an int"));
             } else if (item instanceof PdfName glyph) {
                 if (code >= 0 && code < 256) {
                     changed[code] = glyph.name(); // Names past 255 have no code: ignored.
