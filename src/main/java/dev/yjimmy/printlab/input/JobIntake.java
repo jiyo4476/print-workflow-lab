@@ -5,6 +5,7 @@ import dev.yjimmy.printlab.workflow.ErrorFolder;
 import dev.yjimmy.printlab.workflow.Job;
 import dev.yjimmy.printlab.workflow.JobSummaryWriter;
 import java.io.IOException;
+import java.io.InputStream;
 import java.nio.file.DirectoryStream;
 import java.nio.file.FileAlreadyExistsException;
 import java.nio.file.FileSystemException;
@@ -13,6 +14,9 @@ import java.nio.file.LinkOption;
 import java.nio.file.NoSuchFileException;
 import java.nio.file.Path;
 import java.nio.file.attribute.BasicFileAttributes;
+import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
+import java.util.HexFormat;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.Supplier;
@@ -29,7 +33,9 @@ import org.slf4j.LoggerFactory;
  * folder when the input is claimed goes with it, so copy the ticket in first. The ticket moves
  * first: if it can't be moved (still locked by the program copying it, say), the claim fails and
  * both stay in the hot folder for the watcher to retry, so a ticket is never left behind for a
- * later input of the same name.
+ * later input of the same name. If the ticket moves but the input can't, the ticket is moved back.
+ * Only if that fails too is it left in the work folder (logged as "could not undo a failed
+ * claim"), and a later rescan claims the input without it.
  *
  * <p>Only plain files are claimed. An input or ticket that is a symbolic link (or a Windows
  * junction or other reparse point, a device, a pipe) is refused, and both stay where they are: a
@@ -74,7 +80,8 @@ public final class JobIntake {
 
     /**
      * @throws IOException if the file or its ticket can't be moved (still locked, gone, ...);
-     *     both are left where they were and nothing is left behind in the work folder
+     *     both are put back where they were and the work folder is removed, unless putting one
+     *     back fails too: then it stays in the work folder, and a warning is logged
      */
     public Job claim(Path file) throws IOException {
         String id = ids.get();
@@ -131,11 +138,13 @@ public final class JobIntake {
      * folder picks the input up again.
      *
      * @throws IOException if the input can't be moved back; it stays in the job's work folder,
-     *     and so does its ticket if another file has taken the input's name
+     *     and any ticket already moved is returned to the work folder, unless a different file
+     *     has taken its name in {@code folder} since (a new ticket for a new input): that one is
+     *     left alone, and a warning is logged
      */
     public void unclaim(Job job, Path folder) throws IOException {
         Path input = job.inputFile();
-        Path ticket = input.resolveSibling(input.getFileName() + SetJobPropsFromTextFileStep.EXTENSION);
+        Path ticket = SetJobPropsFromTextFileStep.ticketFor(input);
         // Checked before the ticket moves: a newer file of the same name must not get it.
         Path target = folder.resolve(
                 originalNames.getOrDefault(job.id(), input.getFileName().toString()));
@@ -143,16 +152,67 @@ public final class JobIntake {
             throw new FileAlreadyExistsException(target.toString());
         }
         // The ticket first: the watcher may pick the input up the moment it's back.
-        if (Files.isRegularFile(ticket, LinkOption.NOFOLLOW_LINKS)) {
-            Files.move(ticket, SetJobPropsFromTextFileStep.ticketFor(target));
+        Path targetTicket = SetJobPropsFromTextFileStep.ticketFor(target);
+        boolean movedTicket = Files.isRegularFile(ticket, LinkOption.NOFOLLOW_LINKS);
+        // What was sent, so only that comes back if the input can't follow it.
+        String sent = movedTicket ? digest(ticket) : null;
+        if (movedTicket) {
+            Files.move(ticket, targetTicket);
         }
-        Files.move(input, target);
+        try {
+            Files.move(input, target);
+        } catch (IOException | RuntimeException e) {
+            if (movedTicket) {
+                try {
+                    returnTicket(targetTicket, ticket, sent);
+                } catch (IOException | RuntimeException cleanup) {
+                    e.addSuppressed(cleanup);
+                    log.warn("{}: could not put ticket {} back in {}: {}", job.id(),
+                            targetTicket, job.workDir(), cleanup.toString());
+                }
+            }
+            throw e;
+        }
         originalNames.remove(job.id());
         try {
             Files.deleteIfExists(job.workDir());
         } catch (IOException e) {
             log.debug("{}: work folder {} not removed: {}", job.id(), job.workDir(), e.toString());
         }
+    }
+
+    /**
+     * Moves a ticket that {@link #unclaim} sent to a hot folder back to the work folder, but only
+     * if it is still the file that was sent: anyone can write to a hot folder, and a ticket of
+     * the same name may since belong to a new input.
+     *
+     * @throws IOException if {@code from} is no longer a plain file with the content that was
+     *     sent (it is left where it is), or can't be moved
+     */
+    static void returnTicket(Path from, Path to, String sent) throws IOException {
+        requirePlainFile(from);
+        if (!digest(from).equals(sent)) {
+            throw new FileSystemException(from.toString(), null,
+                    "not the ticket that was returned to the hot folder; left there");
+        }
+        Files.move(from, to);
+    }
+
+    /** The SHA-256 of a file's content, in hex. */
+    static String digest(Path file) throws IOException {
+        MessageDigest sha;
+        try {
+            sha = MessageDigest.getInstance("SHA-256");
+        } catch (NoSuchAlgorithmException e) {
+            throw new IllegalStateException("every Java platform has SHA-256", e);
+        }
+        try (InputStream in = Files.newInputStream(file, LinkOption.NOFOLLOW_LINKS)) {
+            byte[] buffer = new byte[8192];
+            for (int n; (n = in.read(buffer)) > 0; ) {
+                sha.update(buffer, 0, n);
+            }
+        }
+        return HexFormat.of().formatHex(sha.digest());
     }
 
     /**

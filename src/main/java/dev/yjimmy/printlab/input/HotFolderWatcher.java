@@ -32,9 +32,9 @@ import org.slf4j.LoggerFactory;
  * <ul>
  *   <li>When the watch service drops events ({@code OVERFLOW}, e.g. a burst of files), the
  *       folder is rescanned at once.</li>
- *   <li>The folder is also rescanned every {@code rescanInterval}, so a file whose handler failed
- *       (still locked by the program copying it, say) is retried rather than left until the next
- *       restart.</li>
+ *   <li>The folder is also rescanned whenever {@code rescanInterval} passes with no new file, so
+ *       a file whose handler failed (still locked by the program copying it, say) is retried
+ *       rather than left until the next restart. While files keep arriving, it waits.</li>
  * </ul>
  * Files can show up before they're fully written (a large copy over the network, say), so a file
  * is only handed off once its size has stopped changing. Files already present at startup are

@@ -62,15 +62,19 @@
       const token = ++this.token;
       this.stopTimer();
       if (this.request) this.request.abort();
-      this.request = this.jobs.fetch({
-        success: () => {
+      // Collection.fetch would apply the response before calling success.
+      this.request = Backbone.ajax({
+        url: this.jobs.url(),
+        dataType: 'json',
+        success: (body) => {
           if (token !== this.token) return;
           this.request = null;
+          this.jobs.set(body);
           this.lastLoadedAt = this.now();
           this.trigger('loaded', this.jobs);
           this.schedule();
         },
-        error: (collection, xhr) => {
+        error: (xhr) => {
           if (token !== this.token) return;
           this.request = null;
           this.trigger('error', xhr);

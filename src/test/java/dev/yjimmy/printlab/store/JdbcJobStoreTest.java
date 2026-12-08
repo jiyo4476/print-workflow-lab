@@ -2,6 +2,7 @@ package dev.yjimmy.printlab.store;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertThrows;
 
 import dev.yjimmy.printlab.testsupport.TestDatabases;
 import dev.yjimmy.printlab.testsupport.TestWorkflows;
@@ -12,6 +13,7 @@ import dev.yjimmy.printlab.workflow.Job;
 import dev.yjimmy.printlab.workflow.JobState;
 import dev.yjimmy.printlab.workflow.StepRegistry;
 import dev.yjimmy.printlab.workflow.WorkflowEngine;
+import java.io.IOException;
 import java.lang.reflect.Constructor;
 import java.lang.reflect.InvocationTargetException;
 import java.lang.reflect.Method;
@@ -87,6 +89,25 @@ public class JdbcJobStoreTest {
         store.deleteJob(job.id());
 
         assertThat(store.findReprintKey("key-1")).isEmpty();
+    }
+
+    @Test
+    public void aConflictingReprintKeyRollsBackTheChildAndItsDocuments() throws Exception {
+        store.saveReprint(job, "key-1", "hash-1");
+        Job child = new Job("other-job", job.inputFile(), job.workDir());
+        child.documents().add(job.documents().getFirst());
+
+        assertThrows(IOException.class, () -> store.saveReprint(child, "key-1", "hash-2"));
+
+        assertThat(store.findJob(child.id())).isEmpty();
+        assertThat(store.findDocuments(child.id())).isEmpty();
+        assertThat(documentRows()).isEqualTo(1);
+        assertThat(store.findReprintKey("key-1")).contains(new ReprintKey(job.id(), "hash-1"));
+
+        store.saveReprint(child, "key-2", "hash-2");
+
+        assertThat(store.findDocuments(child.id())).hasSize(1);
+        assertThat(store.findReprintKey("key-2")).contains(new ReprintKey(child.id(), "hash-2"));
     }
 
     @Test

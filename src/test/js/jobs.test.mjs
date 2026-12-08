@@ -135,6 +135,25 @@ describe('jobs', () => {
     }
   });
 
+  it('aLateResponseCannotOverwriteTheNewerJobsList', () => {
+    const ajax = deferredAjax();
+    const window = loadDashboard({ ajax });
+    const controller = new window.PrintLab.JobsController();
+    const view = renderList(window, controller.jobs);
+    const loaded = sinon.spy();
+    controller.on('loaded', loaded);
+
+    controller.refresh();
+    controller.refresh();
+    ajax.requests[1].respond([job('job-1', 'COMPLETE')]);
+    // Deliver the first callback even though the transport was already asked to abort it.
+    ajax.requests[0].options.success([job('job-1', 'PROCESSING')]);
+
+    assert.equal(loaded.callCount, 1);
+    assert.equal(controller.jobs.first().get('state'), 'COMPLETE');
+    assert.equal(view.el.querySelector('.badge').textContent, 'COMPLETE');
+  });
+
   it('pollingStopsWhenControllerIsDestroyed', () => {
     const window = loadDashboard();
     const ajax = deferredAjax();

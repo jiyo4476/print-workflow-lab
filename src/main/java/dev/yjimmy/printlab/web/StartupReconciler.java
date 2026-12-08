@@ -88,9 +88,22 @@ final class StartupReconciler {
         Job job = Job.restore(summary.id(), workDir.resolve(inputName), workDir,
                 summary.properties(), jobs.findDocuments(summary.id()), steps, JobState.ERROR,
                 summary.phase(), step, message);
-        errorFolder.receive(job, step == null ? "(not started)" : step, message, now);
+        // The input goes to the error folder before the job is saved as failed: once it is, a
+        // retry (perhaps on another app sharing the database) takes the input from wherever it
+        // is, and must not find it in the work folder only to have it moved away here.
+        boolean moved;
+        try {
+            errorFolder.receive(job, step == null ? "(not started)" : step, message, now);
+            moved = true;
+        } catch (IOException e) {
+            moved = false;
+            log.warn("{} was left unfinished; could not write its error folder: {}",
+                    summary.id(), e.toString());
+        }
+        // Failed even if the error folder couldn't be written, so it isn't left processing.
         jobs.save(job);
-        log.warn("{} was left unfinished; failed it", summary.id());
+        log.warn("{} was left unfinished; failed it{}", summary.id(),
+                moved ? "" : " with its input still in the work folder");
     }
 
     /** What can be done about the job: a retry needs the step and device it failed on. */

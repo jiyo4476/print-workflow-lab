@@ -160,6 +160,26 @@ public class JobIntakeTest {
     }
 
     @Test
+    public void failedUnclaimPutsTheTicketBackSoThePairCanBeReturnedTogether() throws Exception {
+        Path hot = tmp.newFolder("hot").toPath();
+        Path original = Files.writeString(hot.resolve("run.pdf"), "pdf");
+        Path ticket = Files.writeString(hot.resolve("run.pdf.jobprops"), "customer=ACME");
+        JobIntake intake = new JobIntake(tmp.newFolder("work").toPath());
+        Job job = intake.claim(original);
+        Files.delete(job.inputFile());
+
+        assertThrows(NoSuchFileException.class, () -> intake.unclaim(job, hot));
+
+        assertThat(ticket).doesNotExist();
+        assertThat(job.workDir().resolve(ticket.getFileName())).hasContent("customer=ACME");
+        Files.writeString(job.inputFile(), "pdf");
+        intake.unclaim(job, hot);
+        assertThat(original).hasContent("pdf");
+        assertThat(ticket).hasContent("customer=ACME");
+        assertThat(job.workDir()).doesNotExist();
+    }
+
+    @Test
     public void symlinkedInputIsRefusedAndLeftInTheHotFolder() throws Exception {
         Path root = tmp.getRoot().toPath();
         Path hot = Files.createDirectories(root.resolve("hot"));
@@ -193,6 +213,34 @@ public class JobIntakeTest {
         try (var left = Files.list(work)) {
             assertThat(left).as("job folders left behind").isEmpty();
         }
+    }
+
+    @Test
+    public void aTicketReplacedInTheHotFolderIsNotTakenBackIntoTheWorkFolder() throws Exception {
+        Path hot = tmp.newFolder("hot").toPath();
+        Path work = tmp.newFolder("work").toPath();
+        Path returned = Files.writeString(hot.resolve("run.pdf.jobprops"), "customer=ACME");
+        String sent = JobIntake.digest(returned);
+        // A producer drops a new ticket of the same name while the input is on its way back.
+        Files.writeString(returned, "customer=OTHER");
+        Path inWork = work.resolve("run.pdf.jobprops");
+
+        assertThrows(IOException.class, () -> JobIntake.returnTicket(returned, inWork, sent));
+
+        assertThat(returned).as("the new ticket stays for its own input").hasContent("customer=OTHER");
+        assertThat(inWork).doesNotExist();
+    }
+
+    @Test
+    public void theSameTicketIsTakenBackIntoTheWorkFolder() throws Exception {
+        Path hot = tmp.newFolder("hot").toPath();
+        Path returned = Files.writeString(hot.resolve("run.pdf.jobprops"), "customer=ACME");
+        Path inWork = tmp.newFolder("work").toPath().resolve("run.pdf.jobprops");
+
+        JobIntake.returnTicket(returned, inWork, JobIntake.digest(returned));
+
+        assertThat(inWork).hasContent("customer=ACME");
+        assertThat(returned).doesNotExist();
     }
 
     @Test
