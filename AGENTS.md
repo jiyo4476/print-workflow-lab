@@ -36,8 +36,9 @@ npx mocha --grep marionetteIsVersion4           # one dashboard test; passing a 
 
 CI is Jenkins only (`Jenkinsfile`, setup in `docs/CI.md`): it runs `./mvnw -B verify`, the
 `store` and `web` tests on PostgreSQL, `npm ci --ignore-scripts && npm test`, builds the image
-and runs the Compose smoke test (`docker/compose-smoke.sh`, which also runs locally with only
-Docker), and deploys `main`. All must be green. Don't add GitHub Actions workflows (Q-10).
+and runs the Compose smoke test (`docker/compose-smoke.sh`, which also runs locally with
+Docker, Docker Compose and curl), and deploys `main`. All must be green. Don't add GitHub
+Actions workflows (Q-10).
 
 **Coverage gate:** `coverage.line.minimum` in `pom.xml` (JaCoCo; `testdata/` and `App` are
 excluded). Never lower it to get a change through; add tests. To raise it, set it to the
@@ -144,9 +145,13 @@ report's line total rounded *down* to two decimals, in its own commit.
   changing, never hands off `*.jobprops` tickets, and logs a non-matching file once while it
   stays. Its handler must **claim** the file (move it out of the folder) before returning;
   `JobIntake.claim` moves its `<input>.jobprops` ticket (name matched ignoring case) first and then the input into
-  `work/<jobId>/`; if either move fails, both stay put. Because anything
-  still in the folder is unclaimed, the watcher can safely rescan: at once on `OVERFLOW`, and every 5 s so a file whose claim failed (locked on
-  Windows) is retried. The glob ignores case. Jobs run one at a time across all devices.
+  `work/<jobId>/`. If the ticket can't be moved, nothing moves; if the input can't, the ticket is
+  moved back. Either way both stay in the folder and the watcher retries them: at once on
+  `OVERFLOW`, and every 5 s (a file locked on Windows, say). If moving the ticket back fails
+  too, it stays in `work/<jobId>/` (logged as `could not undo a failed claim`) and a later
+  rescan claims the input without it, so that job lacks the ticket's properties (`inputDevice`
+  still comes from the device). The glob ignores case. Jobs run one at a time across all
+  devices.
 - **Interrupts:** `WorkflowEngine` fails an interrupted job (an `InterruptedException`, or any
   exception while the flag is set) with an "interrupted" message, clears the flag while it writes
   the error folder, then restores it. `RunExternalProgram` kills the program and its children on

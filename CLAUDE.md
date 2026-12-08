@@ -162,9 +162,13 @@ report's line total rounded *down* to two decimals, in its own commit.
   following a link. Tests that need a symlink use `testsupport/Symlinks.createOrSkip`, which
   skips on Windows without the privilege. Its handler must **claim** the file (move it out of the folder) before returning;
   `JobIntake.claim` moves its `<input>.jobprops` ticket (name matched ignoring case) first and then the input into
-  `work/<jobId>/`; if either move fails, both stay put. Because anything
-  still in the folder is unclaimed, the watcher can safely rescan: at once on `OVERFLOW`, and every 5 s so a file whose claim failed (locked on
-  Windows) is retried. The glob ignores case. Jobs run one at a time across all devices.
+  `work/<jobId>/`. If the ticket can't be moved, nothing moves; if the input can't, the ticket is
+  moved back. Either way both stay in the folder and the watcher retries them: at once on
+  `OVERFLOW`, and every 5 s (a file locked on Windows, say). If moving the ticket back fails
+  too, it stays in `work/<jobId>/` (logged as `could not undo a failed claim`) and a later
+  rescan claims the input without it, so that job lacks the ticket's properties (`inputDevice`
+  still comes from the device). The glob ignores case. Jobs run one at a time across all
+  devices.
 - **Interrupts:** `WorkflowEngine` fails an interrupted job (an `InterruptedException`, or any
   exception while the flag is set) with an "interrupted" message, clears the flag while it writes
   the error folder, then restores it. `RunExternalProgram` kills the program and its children on
