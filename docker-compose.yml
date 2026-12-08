@@ -17,14 +17,13 @@ name: printlab
 
 services:
   db:
-    image: postgres:19
+    image: postgres:17-alpine@sha256:742f40ea20b9ff2ff31db5458d127452988a2164df9e17441e191f3b72252193
     environment:
       POSTGRES_DB: printlab
       POSTGRES_USER: printlab
       POSTGRES_PASSWORD: ${PRINTLAB_DB_PASSWORD:-printlab}
     volumes:
-      # PostgreSQL 18+ keeps PGDATA in a versioned subdirectory of this mount.
-      - db-data:/var/lib/postgresql
+      - db-data:/var/lib/postgresql/data
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U printlab -d printlab"]
       interval: 2s
