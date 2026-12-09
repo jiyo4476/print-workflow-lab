@@ -57,7 +57,9 @@ framework, is practice in request handling, status codes, streaming and lifecycl
     a negative or non-numeric `limit` or `offset`.
 - **FR-5** `GET /api/documents/{id}/file` streams the file with the correct content type
   (`application/pdf`, or `application/afp` / `application/octet-stream` for AFP) and refuses
-  any path outside the output directory.
+  any path outside the output directory. It names the file `document-<id>.<ext>` in
+  `Content-Disposition`: `inline` for a PDF, which the browser shows, and `attachment` for AFP,
+  which it can't, so the download isn't called `file`.
 - **FR-6** `GET /api/documents/{id}/structure` returns structured fields (AFP) or the object tree
   plus page operators (PDF). A corrupt file is a 422 with the byte offset. At most two are
   parsed at once; another request gets a 503 with `Retry-After` at once
