@@ -853,6 +853,24 @@ Library versions are pinned in three places: `pom.xml` (WebJars), `src/main/weba
 (script tags) and `package.json` (tests). `versions.test.mjs` fails if they disagree, so change
 all three together.
 
+### End-to-end tests
+
+The Playwright specs in `src/test/e2e/` drive the real dashboard in Chromium. `npm run e2e`
+builds the WAR, starts it on Tomcat at http://localhost:8095/ with a fresh `PRINTLAB_HOME` in
+`target/e2e/home` and a throwaway PostgreSQL in Docker (removed afterwards), drops seeded PDF
+and AFP runs (plus a broken file and a ticket with HTML in it) into its hot folders, then checks
+the jobs list, a job's documents and queues, structure trees, search, exceptions, Retry,
+Reprint, escaping and the security headers. It needs Docker and, once, the browser:
+
+```bash
+npx playwright install chromium
+npm run e2e
+```
+
+`PRINTLAB_E2E_PORT` and `PRINTLAB_E2E_DB_PORT` (default 15432) move the ports;
+`PRINTLAB_E2E_DB_URL` (with `_USER` and `_PASSWORD`) uses an existing, empty database instead of
+Docker. The HTML report is in `target/e2e/report/`. The suite isn't part of CI.
+
 ## Layout
 
 ```

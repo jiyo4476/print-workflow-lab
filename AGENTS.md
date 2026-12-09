@@ -32,13 +32,20 @@ Use `./mvnw` (or `mvnw.cmd` on Windows); it downloads Maven on first use.
 npm ci && npm test                              # dashboard tests (Mocha + jsdom, Node >= 22)
 npx mocha --grep marionetteIsVersion4           # one dashboard test; passing a file path still
                                                 # runs every spec because .mocharc.json lists them
+npx playwright install chromium                 # once: the browser for the end-to-end tests
+npm run e2e                                     # Playwright: WAR on Tomcat (port 8095), throwaway
+                                                # PostgreSQL in Docker, seeded runs, real Chromium
+npm run e2e -- search.spec                      # one spec file (the seed project always runs)
 ```
 
 CI is Jenkins only (`Jenkinsfile`, setup in `docs/CI.md`): it runs `./mvnw -B verify`, the
 `store` and `web` tests on PostgreSQL, `npm ci --ignore-scripts && npm test`, builds the image
 and runs the Compose smoke test (`docker/compose-smoke.sh`, which also runs locally with
 Docker, Docker Compose and curl), and deploys `main`. All must be green. Don't add GitHub
-Actions workflows (Q-10).
+Actions workflows (Q-10). The Playwright suite
+(`src/test/e2e/`, `playwright.config.mjs`) is not in CI: run it before a PR that changes the
+dashboard or the API. Its launcher makes a fresh `PRINTLAB_HOME` in `target/e2e/`, never the
+real folders, and the specs wait with `expect.poll`/locators, never fixed sleeps.
 
 **Coverage gate:** `coverage.line.minimum` in `pom.xml` (JaCoCo; `testdata/` and `App` are
 excluded). Never lower it to get a change through; add tests. To raise it, set it to the
