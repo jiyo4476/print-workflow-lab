@@ -100,7 +100,30 @@ public class DocumentsApiTest extends ApiTestBase {
         assertThat(response.headers().firstValue("Content-Type")).hasValue("application/pdf");
         assertThat(response.headers().firstValue("X-Content-Type-Options")).hasValue("nosniff");
         assertThat(response.headers().firstValue("Cache-Control")).hasValue("no-store");
+        assertThat(response.headers().firstValue("Content-Disposition"))
+                .as("a PDF opens in the browser tab, under a name that says what it is")
+                .hasValue("inline; filename=\"document-" + id + ".pdf\"");
         assertThat(response.body()).isEqualTo(pdf);
+    }
+
+    @Test
+    public void fileEndpointSendsAfpAsAnAttachmentNamedAfterTheDocument() throws Exception {
+        Document doc = new Document(1, tmp.resolve("afp-1.afp"),
+                Map.of("accountNumber", "111", "queue", "statements", "format", "afp"), 1);
+        completedJob("job-afp", doc);
+        Path file = output.resolve("job-afp").resolve("statements").resolve("00001.afp");
+        Files.createDirectories(file.getParent());
+        new StatementAfpGenerator(1).generate(1, 0, file);
+        long id = documentId("job-afp");
+
+        var response = getBytes("/api/documents/" + id + "/file");
+
+        assertThat(response.statusCode()).isEqualTo(200);
+        assertThat(response.headers().firstValue("Content-Type")).hasValue("application/afp");
+        assertThat(response.headers().firstValue("Content-Disposition"))
+                .as("browsers can't show AFP, so it downloads, and not as a file called 'file'")
+                .hasValue("attachment; filename=\"document-" + id + ".afp\"");
+        assertThat(response.body()).isEqualTo(Files.readAllBytes(file));
     }
 
     @Test
