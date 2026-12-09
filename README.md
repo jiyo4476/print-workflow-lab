@@ -438,7 +438,8 @@ A TrueType font isn't a FOCA font, so it is mapped with a Map Data Resource (MDR
 a TrueType font; `DataObjectFontTest` checks them against FOP's own test expectations. Embedding makes the file print anywhere; `SplitAfp`
 copies the resource group into every document, so each one does too. That's why the embedded font
 is a subset holding only the run's characters (a small part of the 400 KB face, copied per document), with
-a tag in its name so a printer that keeps fonts by name never takes it for the installed face.
+a tag in its name (in the MDR, the BRS and the font's own full name, name ID 4) so a printer
+that keeps fonts by name never takes it for the installed face.
 Referencing keeps the files small, but a printer without the font substitutes another or stops.
 Every character is checked against the font before anything is written. The pages use one size
 (10 pt) and no bold, as before. Library callers (`StatementAfpGenerator.generate` and `write`

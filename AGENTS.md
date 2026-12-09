@@ -241,7 +241,7 @@ report's line total rounded *down* to two decimals, in its own commit.
   seed gives the same statements in both formats (`AfpStatementWorkflowTest` checks that the PDF
   and AFP workflows give the same index). `StatementAfpGenerator.TleNames` picks the TLE names
   (`PROPERTY_NAMES` or `LEGACY`) and `FontChoice` the font (`generate-afp --font`: `embed`, the
-  command's default, a per-run Liberation Sans subset; `reference`; `coded`, what the methods
+  command's default, a per-run Liberation Sans subset whose full name, name ID 4, `SfntNames` tags to match the MDR; `reference`; `coded`, what the methods
   without a font still write, so seeded fixtures don't change). Its draw order is fixed: changing it changes
   every seeded run. The package is excluded from the coverage gate. `StatementPdfGenerator`
   draws in Liberation Sans (`testdata/LiberationSans`; SIL OFL 1.1, unmodified files and license

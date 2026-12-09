@@ -110,7 +110,9 @@ final class LiberationSans {
      * resource group: the whole face is about 400 KB, and {@code SplitAfp} copies the resource
      * group into every document it writes. The subset's name gets a tag made from its characters
      * ({@code ABCDEF+Liberation Sans}, as in the PDF), so a printer that keeps fonts by name
-     * never mistakes one subset for another or for the installed face. Referenced, the pages name
+     * never mistakes one subset for another or for the installed face. The tagged name is also
+     * the subset's own full name (name ID 4, via {@link SfntNames}), so the MDR, the BRS and the
+     * font file agree. Referenced, the pages name
      * the installed face, {@code Liberation Sans}, and the file carries no font.
      *
      * @throws IllegalArgumentException if the face has no glyph for one of the characters
@@ -140,8 +142,11 @@ final class LiberationSans {
             return TrueTypePageFont.referenced(fullName, pointSize, covered::contains);
         }
         String tag = tag(face, characters);
-        return TrueTypePageFont.embedded(tag + "+" + fullName, pointSize, covered::contains,
-                subset(face, covered, tag + "+"));
+        String subsetName = tag + "+" + fullName;
+        // TTFSubsetter tags only the PostScript name (ID 6); the AFP names the font by its full
+        // name (ID 4), so that one gets the tag too, or the subset would call itself the face.
+        return TrueTypePageFont.embedded(subsetName, pointSize, covered::contains,
+                SfntNames.withFullName(subset(face, covered, tag + "+"), subsetName));
     }
 
     // The name table record the full font name is read from (OpenType 'name' table).

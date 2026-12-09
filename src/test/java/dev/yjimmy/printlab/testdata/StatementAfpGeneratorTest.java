@@ -256,6 +256,11 @@ public class StatementAfpGeneratorTest {
             }
             assertEquals("a subset leaves out what the run doesn't use", 0,
                     ttf.getUnicodeCmapLookup().getGlyphId('\u00C6'));
+            // The MDR and BRS name the font by its full name: the font must call itself that too.
+            assertEquals("full name (ID 4) in the font file",
+                    ((TrueTypePageFont) font).fullName(), ttf.getNaming().getName(4, 3, 1, 0x409));
+            assertEquals("family name unchanged", "Liberation Sans",
+                    ttf.getNaming().getName(1, 3, 1, 0x409));
         }
         assertThat(program.size()).as("a subset, not the 400 KB face").isLessThan(100_000);
     }
