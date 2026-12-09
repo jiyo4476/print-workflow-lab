@@ -174,8 +174,10 @@ public class DocumentsServlet extends JsonServlet {
             long id) throws IOException {
         Path file = locate(jobs, outputRoot, id);
         resp.setStatus(200);
-        resp.setContentType(contentType(file));
+        String type = contentType(file);
+        resp.setContentType(type);
         resp.setContentLengthLong(Files.size(file));
+        resp.setHeader("Content-Disposition", contentDisposition(id, type));
         resp.setHeader("Cache-Control", "no-store");
         resp.setHeader("X-Content-Type-Options", "nosniff");
         try (OutputStream out = resp.getOutputStream()) {
@@ -234,6 +236,20 @@ public class DocumentsServlet extends JsonServlet {
         } catch (NumberFormatException e) {
             throw ApiException.badRequest("a document id is a number, not '" + text + "'");
         }
+    }
+
+    /**
+     * A PDF opens in the browser; anything else (AFP, which no browser shows) downloads. Either
+     * way the name is {@code document-<id>.<ext>}, built only from the id and a fixed extension,
+     * so nothing from the file or the database reaches the header. Without it, a browser names
+     * the download after the URL's last segment: {@code file}.
+     */
+    static String contentDisposition(long id, String contentType) {
+        return switch (contentType) {
+            case "application/pdf" -> "inline; filename=\"document-" + id + ".pdf\"";
+            case "application/afp" -> "attachment; filename=\"document-" + id + ".afp\"";
+            default -> "attachment; filename=\"document-" + id + "\"";
+        };
     }
 
     private static String contentType(Path file) {

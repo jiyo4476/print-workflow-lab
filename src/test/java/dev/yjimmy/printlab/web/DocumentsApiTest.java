@@ -127,6 +127,12 @@ public class DocumentsApiTest extends ApiTestBase {
     }
 
     @Test
+    public void fileOfAnotherTypeDownloadsWithoutAGuessedExtension() {
+        assertThat(DocumentsServlet.contentDisposition(7, "application/octet-stream"))
+                .isEqualTo("attachment; filename=\"document-7\"");
+    }
+
+    @Test
     public void fileEndpointRefusesSymlinkThatPointsOutsideJobFolder() throws Exception {
         completedJob("job-a", document("job-a", 1, "linked", "111"));
         Path outside = tmp.resolve("outside");
