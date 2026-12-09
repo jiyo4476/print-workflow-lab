@@ -223,6 +223,11 @@ report's line total rounded *down* to two decimals, in its own commit.
   `Ebcdic.encodeStrict` rejects characters the code page lacks).
   `AfpWriter.write(StructuredField)` copies a field read from a file (padding dropped). Build
   small AFP test input with `testsupport/AfpBytes`.
+  A page's font is a `PageFont`: `CodedPageFont` (FOCA, `MCF`, EBCDIC) or `TrueTypePageFont`
+  (`MDR` data-object font by full font name, UTF-16BE text, `embedded` in a print file level
+  resource group or `referenced`). `DataObjectFont` encodes the MDR group and the inline
+  `BRS`/`BOC`/`OCD`/`EOC`/`ERS` resource (layouts in its Javadoc). MCF and MDR share font local
+  IDs, so `AfpReprintMark` avoids the MDR's IDs when it adds a coded font.
 - **`pdf/`** reads PDF without PDFBox (ISO 32000-1, section 7); PDFBox stays as the test
   oracle (`PdfParserVsPdfBoxTest`, `PdfReaderVsPdfBoxTest`). `PdfLexer` tokenizes a byte array (it can `seek`, because
   PDFs are read from xref offsets) and decodes name `#xx` and string escapes. `PdfParser` builds
@@ -286,7 +291,9 @@ report's line total rounded *down* to two decimals, in its own commit.
   places their text, and `StatementPdfGenerator` / `StatementAfpGenerator` write them, so one
   seed gives the same statements in both formats (`AfpStatementWorkflowTest` checks that the PDF
   and AFP workflows give the same index). `StatementAfpGenerator.TleNames` picks the TLE names
-  (`PROPERTY_NAMES` or `LEGACY`). Its draw order is fixed: changing it changes
+  (`PROPERTY_NAMES` or `LEGACY`) and `FontChoice` the font (`generate-afp --font`: `embed`, the
+  command's default, a per-run Liberation Sans subset whose full name, name ID 4, `SfntNames` tags to match the MDR; `reference`; `coded`, what the methods
+  without a font still write, so seeded fixtures don't change). Its draw order is fixed: changing it changes
   every seeded run. The package is excluded from the coverage gate. `StatementPdfGenerator`
   draws in Liberation Sans (`testdata/LiberationSans`; SIL OFL 1.1, unmodified files and license
   in `src/main/resources/fonts/`), embedded per document as a subset simple TrueType font with

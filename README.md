@@ -399,13 +399,52 @@ AFPC-0004-11.
 
 `generate-afp <count> <out.afp> [badAddresses] [seed]` writes AFP test input. Each statement is a
 named page group (`BNG S0000001`) with three TLEs (`accountNumber`, `name`, `zip`), then its
-pages. Each page has an environment group (a font reference by name, page and text
+pages. Each page has an environment group (the font mapping, page and text
 descriptors) and one presentation text object (PTOCA). `generate` takes the same optional seed,
 and the same seed gives the same statements in both formats, so a PDF run and an AFP run can be
 compared document by document. A bad-address statement has an empty `name` TLE or a 4-digit
 `zip`. Output is byte-identical for a seed; the PDF isn't, because PDFBox writes a random file
 ID. `--tle-names legacy` names the TLEs `ACCT_NO`, `CUST_NAME` and `ZIP_CODE` instead, the way
 another composition application might.
+
+The text is in **Liberation Sans**, a free TrueType font (SIL Open Font License, already in
+`src/main/resources/fonts/` for the PDF), and `--font` says how the print file gets it:
+
+| `--font` | Page environment maps it with | Text | In the file | The printer needs |
+|---|---|---|---|---|
+| `embed` (default) | `MDR`, by full font name (`ABCDEF+Liberation Sans`) | UTF-16BE | A subset of the font, once, in a resource group before the `BDT` | Nothing |
+| `reference` | `MDR`, by full font name (`Liberation Sans`) | UTF-16BE | No font | `Liberation Sans` installed (on InfoPrint and ProcessDirector systems, listed in the font library's `IBM_DataObjectFont.rat`) |
+| `coded` | `MCF`, by code page and character set (`T1V10037`, `C0D0GT10`) | EBCDIC | No font | The FOCA coded font |
+
+```
+BRG                         --font embed only
+  BRS TTF00001              X'21' object container, X'10' data-object font (TrueType OID),
+                            X'01' CCSID 1200, X'02' type X'01' full font name
+    BOC TTF00001
+      OCD ...               the subset font file, 8 KB per field
+    EOC
+  ERS TTF00001
+ERG
+BDT PRINTRUN
+  BNG S0000001 ... BPG ... BAG
+    MDR                     X'01' CCSID 1200, X'02' type X'DE' full font name, X'02' type X'BE'
+                            local ID 1, X'10' data-object font, X'8B' TrueType at 10 pt
+  ... PTX: SCFL 1, then UTF-16BE text
+```
+
+A TrueType font isn't a FOCA font, so it is mapped with a Map Data Resource (MDR) as a
+*data-object font*, not with a Map Coded Font (MCF), and the printer matches it by full font name
+(read from the font's own `name` table). The fields and triplets match what Apache FOP writes for
+a TrueType font; `DataObjectFontTest` checks them against FOP's own test expectations. Embedding makes the file print anywhere; `SplitAfp`
+copies the resource group into every document, so each one does too. That's why the embedded font
+is a subset holding only the run's characters (a small part of the 400 KB face, copied per document), with
+a tag in its name (in the MDR, the BRS and the font's own full name, name ID 4) so a printer
+that keeps fonts by name never takes it for the installed face.
+Referencing keeps the files small, but a printer without the font substitutes another or stops.
+Every character is checked against the font before anything is written. The pages use one size
+(10 pt) and no bold, as before. Library callers (`StatementAfpGenerator.generate` and `write`
+without a font) still get the coded font, so earlier seeded runs and fixtures are unchanged. A
+reprint mark on a TrueType page gets a coded font under a local ID the page's MDR doesn't use.
 
 ### Reading PDF
 

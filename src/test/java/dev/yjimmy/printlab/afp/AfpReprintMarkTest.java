@@ -184,6 +184,29 @@ public class AfpReprintMarkTest {
     }
 
     @Test
+    public void trueTypePageGetsACodedFontUnderAnIdItsMdrDoesNotUse() throws IOException {
+        // A TrueType page maps its font with an MDR under local ID 1. The mark's EBCDIC text
+        // needs a coded font, and SCFL 1 would select the TrueType font, so it gets ID 2.
+        ByteArrayOutputStream out = new ByteArrayOutputStream();
+        PageFont font = TrueTypePageFont.referenced("Liberation Sans", 10, c -> c < 0x80);
+        StatementAfpGenerator.write(new StatementDataGenerator(7).generate(2, 0),
+                StatementAfpGenerator.TleNames.PROPERTY_NAMES, font, out);
+
+        List<StructuredField> after = fields(mark(out.toByteArray()));
+
+        List<StructuredField> mcfs = after.stream().filter(f -> f.type() == FieldType.MCF)
+                .toList();
+        assertThat(mcfs).as("one MCF per page").hasSize(count(after, FieldType.BPG));
+        assertThat(mcfs).allSatisfy(mcf ->
+                assertThat(PageBuilder.codedFontLocalId(mcf.data()).getAsInt()).isEqualTo(2));
+        for (int p : markIndexes(after)) {
+            assertThat(after.get(p).data()).as("the mark selects font 2")
+                    .startsWith((byte) 0x2B, (byte) 0xD3, (byte) 0x03, (byte) 0xF1, (byte) 0x02);
+        }
+        assertThat(markIndexes(after)).hasSize(count(after, FieldType.BPG));
+    }
+
+    @Test
     public void originalPageFieldsAreUnchanged() throws IOException {
         byte[] original = generated(3, 7);
         List<StructuredField> before = fields(original);
