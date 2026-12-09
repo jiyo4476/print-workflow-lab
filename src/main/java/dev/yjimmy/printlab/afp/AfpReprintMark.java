@@ -4,6 +4,7 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
 import java.util.ArrayList;
+import java.util.BitSet;
 import java.util.List;
 import java.util.OptionalInt;
 
@@ -15,9 +16,10 @@ import java.util.OptionalInt;
  *   <li>on every page, one presentation text object with the mark, added after the page's
  *   existing objects and just before its EPG. The page's own text is never edited.</li>
  * </ul>
- * The mark uses the font the page already maps in its MCF. A page that maps none gets the
- * generator's font under an unused local ID. The mark's position is in inches from the page's
- * top-left corner, converted with the page's own units from its PGD.
+ * The mark uses the coded font the page already maps in its MCF. A page that maps none gets the
+ * generator's coded font under a local ID unused by its MCF and by any TrueType font its MDR
+ * maps. The mark's position is in inches from the page's top-left corner, converted with the
+ * page's own units from its PGD.
  *
  * <p>The document is streamed one field at a time, and one page at a time is held in memory.
  * Every field other than the ones inserted is copied byte for byte, except a Reprint TLE from an
@@ -194,6 +196,14 @@ public final class AfpReprintMark {
         }
 
         List<Piece> marked = new ArrayList<>(page);
+        // TrueType fonts mapped by an MDR take local IDs from the same set PTOCA selects from,
+        // and the mark's text is EBCDIC, so it never uses one: it gets a coded font of its own.
+        BitSet trueTypeIds = new BitSet();
+        for (int i = bagStart; i < bagEnd; i++) {
+            if (marked.get(i).type() == FieldType.MDR) {
+                trueTypeIds.or(DataObjectFont.localIds(marked.get(i).bytes()));
+            }
+        }
         int fontId;
         int mcf = indexOf(marked, FieldType.MCF, bagStart);
         if (mcf >= 0 && mcf < bagEnd) {
@@ -202,13 +212,14 @@ public final class AfpReprintMark {
                 fontId = existing.getAsInt();
             } else {
                 // The page maps no font: add the generator's under an unused local ID.
-                PageBuilder.McfWithFont added = PageBuilder.withFontAdded(marked.get(mcf).bytes());
+                PageBuilder.McfWithFont added = PageBuilder.withFontAdded(
+                        marked.get(mcf).bytes(), trueTypeIds);
                 marked.set(mcf, Piece.of(FieldType.MCF, added.data()));
                 fontId = added.localId();
             }
         } else {
             // No MCF in the environment: add one that maps the generator's font.
-            PageBuilder.McfWithFont added = PageBuilder.withFontAdded(new byte[0]);
+            PageBuilder.McfWithFont added = PageBuilder.withFontAdded(new byte[0], trueTypeIds);
             marked.add(bagEnd, Piece.of(FieldType.MCF, added.data()));
             fontId = added.localId();
         }

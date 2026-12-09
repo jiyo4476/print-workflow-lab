@@ -48,13 +48,16 @@ import java.util.List;
  *                                some bad addresses for the exception queue; --dpart also writes
  *                                a DPart tree (/DPartRoot) with one document per statement
  *   generate-afp &lt;count&gt; &lt;out.afp&gt; [badAddresses] [seed] [--tle-names legacy]
- *                [--framing padded|rdw|bdw]
+ *                [--framing padded|rdw|bdw] [--font embed|reference|coded]
  *                                the same run as AFP, one page group with TLEs per statement;
  *                                the same seed gives the same statements as generate.
  *                                --tle-names legacy names the TLEs ACCT_NO, CUST_NAME and
  *                                ZIP_CODE (workflows/statements-afp-legacy.yaml maps them);
  *                                --framing writes the file as other tools do (line endings and
- *                                zero padding, record descriptor words, or blocks of records)
+ *                                zero padding, record descriptor words, or blocks of records).
+ *                                --font picks the text's font: TrueType Liberation Sans
+ *                                embedded in the file (the default) or referenced by name,
+ *                                or the FOCA coded font T1V10037/C0D0GT10
  *   dump-afp &lt;file.afp&gt; [codePage] [--framing strict|padded|rdw|bdw|auto]
  *                                print an AFP file's structured fields and TLEs; exits 1 if
  *                                the file has structural problems
@@ -136,6 +139,19 @@ public final class App {
                     rest.subList(framingFlag, framingFlag + 2).clear();
                     args = rest.toArray(String[]::new);
                 }
+                // The TrueType font, embedded, unless --font says otherwise.
+                StatementAfpGenerator.FontChoice font = StatementAfpGenerator.FontChoice.EMBED;
+                int fontFlag = Arrays.asList(args).indexOf("--font");
+                if (fontFlag >= 0) {
+                    if (command.equals("generate") || fontFlag + 1 >= args.length) {
+                        usage();
+                        return;
+                    }
+                    font = StatementAfpGenerator.FontChoice.named(args[fontFlag + 1]);
+                    List<String> rest = new ArrayList<>(Arrays.asList(args));
+                    rest.subList(fontFlag, fontFlag + 2).clear();
+                    args = rest.toArray(String[]::new);
+                }
                 if (args.length < 3) {
                     usage();
                     return;
@@ -147,7 +163,7 @@ public final class App {
                 if (command.equals("generate")) {
                     new StatementPdfGenerator(seed).generate(count, bad, dpart, defects, out);
                 } else {
-                    new StatementAfpGenerator(seed).generate(count, bad, names, out);
+                    new StatementAfpGenerator(seed).generate(count, bad, names, font, out);
                     if (framing != AfpFraming.STRICT) {
                         Files.write(out, AfpFramer.frame(Files.readAllBytes(out), framing));
                     }
@@ -372,11 +388,14 @@ public final class App {
                                                (A4 pages, a user password, text in a Form XObject
                                                with a non-embedded font)
                   generate-afp <count> <out.afp> [badAddresses] [seed] [--tle-names legacy]
-                               [--framing padded|rdw|bdw]
+                               [--framing padded|rdw|bdw] [--font embed|reference|coded]
                                                the same run as AFP (same seed, same
                                                statements); legacy names the TLEs ACCT_NO,
                                                CUST_NAME and ZIP_CODE; --framing writes line
-                                               endings, record descriptor words or blocks
+                                               endings, record descriptor words or blocks;
+                                               --font: TrueType Liberation Sans embedded
+                                               (default) or referenced by name, or the
+                                               FOCA coded font T1V10037/C0D0GT10
                   dump-afp <file.afp> [codePage] [--framing strict|padded|rdw|bdw|auto]
                                                print an AFP file's structured fields and TLEs;
                                                code page defaults to IBM037, framing to strict

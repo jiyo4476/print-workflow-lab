@@ -1,5 +1,6 @@
 package dev.yjimmy.printlab.testdata;
 
+import dev.yjimmy.printlab.afp.TrueTypePageFont;
 import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
@@ -10,6 +11,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.TreeSet;
+import org.apache.fontbox.ttf.CmapLookup;
 import org.apache.fontbox.ttf.TTFParser;
 import org.apache.fontbox.ttf.TTFSubsetter;
 import org.apache.fontbox.ttf.TrueTypeFont;
@@ -80,7 +82,11 @@ final class LiberationSans {
 
     private static PDTrueTypeFont load(PDDocument doc, Face face, Set<Integer> characters, String prefix)
             throws IOException {
-        byte[] subset;
+        return PDTrueTypeFont.load(doc, new ByteArrayInputStream(subset(face, characters, prefix)),
+                WinAnsiEncoding.INSTANCE);
+    }
+
+    private static byte[] subset(Face face, Set<Integer> characters, String prefix) throws IOException {
         try (TrueTypeFont ttf = new TTFParser().parse(new RandomAccessReadBuffer(program(face)))) {
             TTFSubsetter subsetter = new TTFSubsetter(ttf, TABLES);
             if (prefix != null) {
@@ -90,10 +96,55 @@ final class LiberationSans {
             subsetter.addAll(characters);
             ByteArrayOutputStream out = new ByteArrayOutputStream();
             subsetter.writeToStream(out);
-            subset = out.toByteArray();
+            return out.toByteArray();
         }
-        return PDTrueTypeFont.load(doc, new ByteArrayInputStream(subset), WinAnsiEncoding.INSTANCE);
     }
+
+    /**
+     * Liberation Sans Regular as the TrueType font of a generated AFP print file whose text uses
+     * {@code characters}, at {@code pointSize}. The font's full name comes from its own name table
+     * (name ID 4, Windows English: {@code Liberation Sans}).
+     *
+     * <p>Embedded, the print file carries a subset holding only {@code characters}, once in its
+     * resource group: the whole face is about 400 KB, and {@code SplitAfp} copies the resource
+     * group into every document it writes. The subset's name gets a tag made from its characters
+     * ({@code ABCDEF+Liberation Sans}, as in the PDF), so a printer that keeps fonts by name
+     * never mistakes one subset for another or for the installed face. Referenced, the pages name
+     * the installed face, {@code Liberation Sans}, and the file carries no font.
+     *
+     * @throws IllegalArgumentException if the face has no glyph for one of the characters
+     */
+    static TrueTypePageFont afpFont(boolean embed, int pointSize, Set<Integer> characters)
+            throws IOException {
+        Face face = Face.REGULAR;
+        Set<Integer> covered = new TreeSet<>();
+        String fullName;
+        try (TrueTypeFont ttf = new TTFParser().parse(new RandomAccessReadBuffer(program(face)))) {
+            fullName = ttf.getNaming().getName(NAME_FULL_FONT_NAME, PLATFORM_WINDOWS,
+                    ENCODING_UNICODE_BMP, LANGUAGE_EN_US);
+            if (fullName == null) {
+                throw new IllegalStateException(face.file + " has no Windows English full name");
+            }
+            CmapLookup cmap = ttf.getUnicodeCmapLookup();
+            for (int c : characters) {
+                if (cmap.getGlyphId(c) != 0) {
+                    covered.add(c);
+                }
+            }
+        }
+        if (!embed) {
+            return TrueTypePageFont.referenced(fullName, pointSize, covered::contains);
+        }
+        String tag = tag(face, characters);
+        return TrueTypePageFont.embedded(tag + "+" + fullName, pointSize, covered::contains,
+                subset(face, covered, tag + "+"));
+    }
+
+    // The name table record the full font name is read from (OpenType 'name' table).
+    private static final int NAME_FULL_FONT_NAME = 4;
+    private static final int PLATFORM_WINDOWS = 3;
+    private static final int ENCODING_UNICODE_BMP = 1;
+    private static final int LANGUAGE_EN_US = 0x0409;
 
     /** Six capital letters from the face and its characters (a tag only has to tell subsets apart). */
     static String tag(Face face, Set<Integer> characters) {

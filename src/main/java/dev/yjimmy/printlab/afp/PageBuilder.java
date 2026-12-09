@@ -1,6 +1,7 @@
 package dev.yjimmy.printlab.afp;
 
 import java.io.ByteArrayOutputStream;
+import java.util.BitSet;
 import java.util.List;
 import java.util.OptionalInt;
 
@@ -197,7 +198,17 @@ public final class PageBuilder {
      * group in {@code mcf} uses yet. Returns the new data and the local ID it chose.
      */
     public static McfWithFont withFontAdded(byte[] mcf) {
+        return withFontAdded(mcf, new BitSet());
+    }
+
+    /**
+     * As {@link #withFontAdded(byte[])}, also avoiding the local IDs in {@code alsoTaken}: the
+     * ones the environment group's MDR maps TrueType fonts under, which share the IDs PTOCA's
+     * SCFL selects from.
+     */
+    public static McfWithFont withFontAdded(byte[] mcf, BitSet alsoTaken) {
         boolean[] used = new boolean[256];
+        alsoTaken.stream().filter(id -> id < used.length).forEach(id -> used[id] = true);
         for (int group = 0; group + 2 <= mcf.length; ) {
             int length = u16(mcf, group);
             if (length < 2 || group + length > mcf.length) {

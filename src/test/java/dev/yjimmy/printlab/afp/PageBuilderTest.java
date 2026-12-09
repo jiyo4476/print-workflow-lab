@@ -4,6 +4,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.junit.Assert.assertThrows;
 
 import java.io.ByteArrayOutputStream;
+import java.util.BitSet;
 import java.util.List;
 import org.junit.Test;
 
@@ -60,6 +61,19 @@ public class PageBuilderTest {
 
         assertThat(added.localId()).isEqualTo(3);
         assertThat(PageBuilder.codedFontLocalId(added.data()).getAsInt()).isEqualTo(1);
+    }
+
+    @Test
+    public void addedFontAlsoAvoidsLocalIdsTakenElsewhere() {
+        BitSet trueTypeIds = new BitSet();
+        trueTypeIds.set(1);
+        trueTypeIds.set(3);
+        trueTypeIds.set(300); // past any local ID: ignored
+
+        PageBuilder.McfWithFont added = PageBuilder.withFontAdded(PageBuilder.mapCodedFont(2),
+                trueTypeIds);
+
+        assertThat(added.localId()).isEqualTo(4);
     }
 
     @Test

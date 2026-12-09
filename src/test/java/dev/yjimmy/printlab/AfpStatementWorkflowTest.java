@@ -3,8 +3,11 @@ package dev.yjimmy.printlab;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.junit.Assert.assertEquals;
 
+import dev.yjimmy.printlab.afp.AfpReader;
 import dev.yjimmy.printlab.afp.FieldType;
+import dev.yjimmy.printlab.afp.StructuredField;
 import dev.yjimmy.printlab.testdata.StatementAfpGenerator;
+import dev.yjimmy.printlab.testdata.StatementAfpGenerator.FontChoice;
 import dev.yjimmy.printlab.testdata.StatementAfpGenerator.TleNames;
 import dev.yjimmy.printlab.testdata.StatementPdfGenerator;
 import dev.yjimmy.printlab.testsupport.AfpBytes;
@@ -16,11 +19,15 @@ import dev.yjimmy.printlab.workflow.Job;
 import dev.yjimmy.printlab.workflow.JobState;
 import dev.yjimmy.printlab.workflow.StepRegistry;
 import dev.yjimmy.printlab.workflow.WorkflowEngine;
+import java.io.IOException;
+import java.io.InputStream;
+import java.io.UncheckedIOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.stream.Stream;
 import org.junit.Rule;
 import org.junit.Test;
 import org.junit.rules.TemporaryFolder;
@@ -96,6 +103,47 @@ public class AfpStatementWorkflowTest {
         assertEquals("index in zip order", index(plainJob), index(legacyJob));
         assertThat(legacyJob.documents()).allSatisfy(d -> assertThat(d.properties())
                 .doesNotContainKeys("ACCT_NO", "CUST_NAME", "ZIP_CODE"));
+    }
+
+    @Test
+    public void trueTypeRunsGiveTheSameIndexAndEveryDocumentKeepsTheEmbeddedFont()
+            throws Exception {
+        Path coded = tmp().resolve("coded.afp");
+        new StatementAfpGenerator(SEED).generate(STATEMENTS, BAD, coded);
+        Path embedded = tmp().resolve("embedded.afp");
+        new StatementAfpGenerator(SEED).generate(STATEMENTS, BAD, TleNames.PROPERTY_NAMES,
+                FontChoice.EMBED, embedded);
+        Path referenced = tmp().resolve("referenced.afp");
+        new StatementAfpGenerator(SEED).generate(STATEMENTS, BAD, TleNames.PROPERTY_NAMES,
+                FontChoice.REFERENCE, referenced);
+
+        Job codedJob = run("statements-afp", "afpjob05", coded);
+        Job embeddedJob = run("statements-afp", "afpjob06", embedded);
+        Job referencedJob = run("statements-afp", "afpjob07", referenced);
+
+        assertEquals("embedded: index in zip order", index(codedJob), index(embeddedJob));
+        assertEquals("referenced: index in zip order", index(codedJob), index(referencedJob));
+        // SplitAfp copies the print file level resource group into every document, so each one
+        // prints on its own; a referenced font leaves nothing to copy.
+        assertThat(afpFiles("afpjob06")).hasSize(STATEMENTS).allSatisfy(file ->
+                assertThat(types(file)).startsWith(FieldType.BRG, FieldType.BRS, FieldType.BOC)
+                        .contains(FieldType.MDR));
+        assertThat(afpFiles("afpjob07")).hasSize(STATEMENTS).allSatisfy(file ->
+                assertThat(types(file)).doesNotContain(FieldType.BRG).contains(FieldType.MDR));
+    }
+
+    private List<Path> afpFiles(String jobId) throws Exception {
+        try (Stream<Path> files = Files.walk(tmp().resolve("output").resolve(jobId))) {
+            return files.filter(f -> f.toString().endsWith(".afp")).sorted().toList();
+        }
+    }
+
+    private static List<FieldType> types(Path afp) {
+        try (InputStream in = Files.newInputStream(afp)) {
+            return AfpReader.readAll(in).stream().map(StructuredField::type).toList();
+        } catch (IOException e) {
+            throw new UncheckedIOException(e);
+        }
     }
 
     private Path tmp() {

@@ -8,14 +8,21 @@ import static org.junit.Assert.assertTrue;
 
 import dev.yjimmy.printlab.afp.AfpDump;
 import dev.yjimmy.printlab.afp.AfpReader;
+import dev.yjimmy.printlab.afp.DataObjectFont;
 import dev.yjimmy.printlab.afp.Ebcdic;
 import dev.yjimmy.printlab.afp.FieldType;
+import dev.yjimmy.printlab.afp.PageFont;
 import dev.yjimmy.printlab.afp.StructuredField;
 import dev.yjimmy.printlab.afp.Tle;
 import dev.yjimmy.printlab.afp.TleDecoder;
+import dev.yjimmy.printlab.afp.TrueTypePageFont;
+import dev.yjimmy.printlab.testdata.StatementAfpGenerator.FontChoice;
+import dev.yjimmy.printlab.testdata.StatementAfpGenerator.TleNames;
 import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
+import java.nio.charset.Charset;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayDeque;
@@ -25,8 +32,12 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.regex.Matcher;
+import java.util.Set;
 import java.util.regex.Pattern;
+import org.apache.fontbox.ttf.TTFParser;
+import org.apache.fontbox.ttf.TrueTypeFont;
 import org.apache.pdfbox.Loader;
+import org.apache.pdfbox.io.RandomAccessReadBuffer;
 import org.apache.pdfbox.pdmodel.PDDocument;
 import org.apache.pdfbox.text.PDFTextStripper;
 import org.junit.Rule;
@@ -202,6 +213,152 @@ public class StatementAfpGeneratorTest {
         }
     }
 
+    // --- TrueType fonts --------------------------------------------------------------------------
+
+    @Test
+    public void embeddedTrueTypeRunCarriesASubsetOnceBeforeTheDocument() throws IOException {
+        List<Statement> run = new StatementDataGenerator(SEED).generate(10, 2);
+        TrueTypePageFont font = (TrueTypePageFont) FontChoice.EMBED.pageFont(run);
+
+        List<StructuredField> fields = fields(run, font);
+
+        List<FieldType> types = types(fields);
+        int bdt = types.indexOf(FieldType.BDT);
+        assertEquals("print file level resources",
+                List.of(FieldType.BRG, FieldType.BRS, FieldType.BOC),
+                types.subList(0, 3));
+        assertEquals("then the font file, then the ends", List.of(FieldType.EOC, FieldType.ERS,
+                FieldType.ERG), types.subList(bdt - 3, bdt));
+        assertThat(types.subList(3, bdt - 3)).isNotEmpty().containsOnly(FieldType.OCD);
+        assertThat(types).as("one resource group").containsOnlyOnce(FieldType.BRG);
+        assertThat(font.fullName()).matches("[A-Z]{6}\\+Liberation Sans");
+        assertThat(fields.get(1).data()).as("BRS names the subset")
+                .containsSequence(font.fullName().getBytes(StandardCharsets.UTF_16BE));
+    }
+
+    @Test
+    public void embeddedSubsetIsATrueTypeFontWithEveryCharacterOfTheRun() throws IOException {
+        List<Statement> run = new StatementDataGenerator(SEED).generate(10, 2);
+        PageFont font = FontChoice.EMBED.pageFont(run);
+
+        ByteArrayOutputStream program = new ByteArrayOutputStream();
+        fields(run, font).stream().filter(f -> f.type() == FieldType.OCD)
+                .forEach(f -> program.writeBytes(f.data()));
+
+        Set<Integer> characters = StatementAfpGenerator.characters(run);
+        assertThat(characters).contains((int) 'A', (int) '0', (int) '$');
+        try (TrueTypeFont ttf = new TTFParser().parse(
+                new RandomAccessReadBuffer(program.toByteArray()))) {
+            for (int c : characters) {
+                assertThat(ttf.getUnicodeCmapLookup().getGlyphId(c))
+                        .as("glyph for U+%04X", c).isPositive();
+            }
+            assertEquals("a subset leaves out what the run doesn't use", 0,
+                    ttf.getUnicodeCmapLookup().getGlyphId('\u00C6'));
+        }
+        assertThat(program.size()).as("a subset, not the 400 KB face").isLessThan(100_000);
+    }
+
+    @Test
+    public void trueTypePagesMapTheFontWithAnMdrAndWriteUtf16Text() throws IOException {
+        List<Statement> run = new StatementDataGenerator(SEED).generate(3, 0);
+        TrueTypePageFont font = (TrueTypePageFont) FontChoice.EMBED.pageFont(run);
+
+        List<StructuredField> fields = fields(run, font);
+
+        List<FieldType> page = new ArrayList<>();
+        for (StructuredField field : fields) {
+            if (field.type() == FieldType.BPG) {
+                page.clear();
+            }
+            page.add(field.type());
+            if (field.type() == FieldType.MDR) {
+                assertArrayEquals("MDR", DataObjectFont.mapDataResource(font.fullName(), 1,
+                        StatementAfpGenerator.TRUETYPE_POINT_SIZE), field.data());
+            }
+            if (field.type() == FieldType.EPG) {
+                assertEquals(List.of(FieldType.BPG, FieldType.BAG, FieldType.MDR, FieldType.PGD,
+                        FieldType.PTD, FieldType.EAG, FieldType.BPT, FieldType.PTX, FieldType.EPT,
+                        FieldType.EPG), page);
+            }
+        }
+        Statement statement = run.get(0);
+        List<Placed> expected = StatementLayout.lines(statement, 1).stream()
+                .map(l -> new Placed(l.x() * 20, l.y() * 20, l.text())).toList();
+        assertEquals(expected, PtocaText.decode(StatementAfpGenerator.pageText(statement, 1, font),
+                StandardCharsets.UTF_16BE));
+    }
+
+    @Test
+    public void referencedTrueTypeRunCarriesNoFontAndNamesTheInstalledFace() throws IOException {
+        List<Statement> run = new StatementDataGenerator(SEED).generate(3, 0);
+        TrueTypePageFont font = (TrueTypePageFont) FontChoice.REFERENCE.pageFont(run);
+
+        List<StructuredField> fields = fields(run, font);
+
+        assertEquals("full name from the font's name table", "Liberation Sans", font.fullName());
+        assertEquals("first field", FieldType.BDT, fields.get(0).type());
+        assertThat(types(fields)).doesNotContain(FieldType.BRG, FieldType.OCD, FieldType.MCF);
+        assertThat(fields).filteredOn(f -> f.type() == FieldType.MDR)
+                .hasSize(count(fields, FieldType.BPG))
+                .allSatisfy(f -> assertArrayEquals(DataObjectFont.mapDataResource(
+                        "Liberation Sans", 1, StatementAfpGenerator.TRUETYPE_POINT_SIZE),
+                        f.data()));
+    }
+
+    @Test
+    public void trueTypeRunsHaveTheSameStatementsAsTheCodedRun() throws IOException {
+        List<Statement> run = new StatementDataGenerator(SEED).generate(12, 3);
+
+        List<Group> coded = groups(fields(run));
+        for (FontChoice choice : List.of(FontChoice.EMBED, FontChoice.REFERENCE)) {
+            assertEquals(choice + " TLEs and page text", coded,
+                    groups(fields(run, choice.pageFont(run)), StandardCharsets.UTF_16BE));
+        }
+    }
+
+    @Test
+    public void trueTypeRunsAreByteIdenticalForASeedAndDumpCleanly() throws IOException {
+        for (FontChoice choice : List.of(FontChoice.EMBED, FontChoice.REFERENCE)) {
+            Path first = tmp.getRoot().toPath().resolve(choice + "-1.afp");
+            Path second = tmp.getRoot().toPath().resolve(choice + "-2.afp");
+            new StatementAfpGenerator(SEED).generate(8, 2, TleNames.PROPERTY_NAMES, choice, first);
+            new StatementAfpGenerator(SEED).generate(8, 2, TleNames.PROPERTY_NAMES, choice, second);
+
+            assertArrayEquals(choice.toString(), Files.readAllBytes(first),
+                    Files.readAllBytes(second));
+            StringBuilder out = new StringBuilder();
+            int problems = new AfpDump().dump(
+                    new ByteArrayInputStream(Files.readAllBytes(first)), out);
+            assertEquals(choice + ": " + out, 0, problems);
+        }
+    }
+
+    @Test
+    public void codedIsTheDefaultOfTheMethodsWithoutAFont() throws IOException {
+        Path plain = tmp.getRoot().toPath().resolve("plain.afp");
+        Path coded = tmp.getRoot().toPath().resolve("coded.afp");
+        new StatementAfpGenerator(SEED).generate(5, 1, plain);
+        new StatementAfpGenerator(SEED).generate(5, 1, TleNames.PROPERTY_NAMES, FontChoice.CODED,
+                coded);
+
+        assertArrayEquals(Files.readAllBytes(plain), Files.readAllBytes(coded));
+    }
+
+    @Test
+    public void fontOptionNamesTheChoices() {
+        assertEquals(FontChoice.EMBED, FontChoice.named("embed"));
+        assertEquals(FontChoice.REFERENCE, FontChoice.named("reference"));
+        assertEquals(FontChoice.CODED, FontChoice.named("coded"));
+        assertThat(assertThrows(IllegalArgumentException.class,
+                () -> FontChoice.named("ttf")).getMessage())
+                .contains("'embed', 'reference' or 'coded'");
+    }
+
+    private static int count(List<StructuredField> fields, FieldType type) {
+        return (int) fields.stream().filter(f -> f.type() == type).count();
+    }
+
     // --- helpers -------------------------------------------------------------------------------
 
     /** A page group as read back: its TLEs, and the text of each page in PTOCA order. */
@@ -225,7 +382,25 @@ public class StatementAfpGeneratorTest {
         return AfpReader.readAll(new ByteArrayInputStream(bytes(statements)));
     }
 
+    private static List<StructuredField> fields(List<Statement> statements, PageFont font) {
+        ByteArrayOutputStream out = new ByteArrayOutputStream();
+        try {
+            StatementAfpGenerator.write(statements, TleNames.PROPERTY_NAMES, font, out);
+        } catch (IOException e) {
+            throw new AssertionError(e);
+        }
+        return AfpReader.readAll(new ByteArrayInputStream(out.toByteArray()));
+    }
+
+    private static List<FieldType> types(List<StructuredField> fields) {
+        return fields.stream().map(StructuredField::type).toList();
+    }
+
     private static List<Group> groups(List<StructuredField> fields) {
+        return groups(fields, Ebcdic.IBM037);
+    }
+
+    private static List<Group> groups(List<StructuredField> fields, Charset text) {
         List<Group> groups = new ArrayList<>();
         Map<String, String> tles = null;
         List<List<String>> pages = null;
@@ -240,7 +415,7 @@ public class StatementAfpGeneratorTest {
                     assertTrue("duplicate TLE " + tle.name(),
                             tles.put(tle.name(), tle.value()) == null);
                 }
-                case PTX -> pages.add(PtocaText.decode(field.data()).stream()
+                case PTX -> pages.add(PtocaText.decode(field.data(), text).stream()
                         .map(Placed::text).toList());
                 case ENG -> groups.add(new Group(tles, pages));
                 default -> {
@@ -278,6 +453,11 @@ public class StatementAfpGeneratorTest {
     static final class PtocaText {
 
         static List<Placed> decode(byte[] ptx) {
+            return decode(ptx, Ebcdic.IBM037);
+        }
+
+        /** As {@link #decode(byte[])}, with the TRN text in {@code text}. */
+        static List<Placed> decode(byte[] ptx, Charset text) {
             List<Placed> placed = new ArrayList<>();
             int x = 0;
             int y = 0;
@@ -297,7 +477,7 @@ public class StatementAfpGeneratorTest {
                     case 0xD2 -> y = ((ptx[i + 2] & 0xFF) << 8) | (ptx[i + 3] & 0xFF);
                     case 0xC6 -> x = ((ptx[i + 2] & 0xFF) << 8) | (ptx[i + 3] & 0xFF);
                     case 0xDA -> placed.add(new Placed(x, y,
-                            Ebcdic.decode(ptx, i + 2, length - 2, Ebcdic.IBM037)));
+                            Ebcdic.decode(ptx, i + 2, length - 2, text)));
                     default -> throw new AssertionError(String.format(
                             "unexpected control sequence %02X at %d", type, i));
                 }
