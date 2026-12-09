@@ -6,6 +6,9 @@ import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.UncheckedIOException;
+import java.nio.ByteBuffer;
+import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
 import java.util.EnumMap;
 import java.util.List;
 import java.util.Locale;
@@ -141,7 +144,7 @@ final class LiberationSans {
         if (!embed) {
             return TrueTypePageFont.referenced(fullName, pointSize, covered::contains);
         }
-        String tag = tag(face, characters);
+        String tag = subsetTag(face, covered);
         String subsetName = tag + "+" + fullName;
         // TTFSubsetter tags only the PostScript name (ID 6); the AFP names the font by its full
         // name (ID 4), so that one gets the tag too, or the subset would call itself the face.
@@ -154,6 +157,34 @@ final class LiberationSans {
     private static final int PLATFORM_WINDOWS = 3;
     private static final int ENCODING_UNICODE_BMP = 1;
     private static final int LANGUAGE_EN_US = 0x0409;
+
+    /**
+     * The AFP subset's tag: six capital letters from a SHA-256 of the face and its characters, in
+     * order. A printer may keep embedded fonts by name across print runs, so two runs whose
+     * characters differ must not share a name; six letters can't promise that for every pair of
+     * sets, but SHA-256 makes a collision about one in 309 million per pair, where {@link #tag}'s
+     * polynomial hash collides on simple pairs such as {192, 255} and {193, 224}. ({@link #tag}
+     * stays as it is for the PDF, whose subsets are per document and whose fixtures it names.)
+     */
+    static String subsetTag(Face face, Set<Integer> characters) {
+        MessageDigest sha;
+        try {
+            sha = MessageDigest.getInstance("SHA-256");
+        } catch (NoSuchAlgorithmException e) {
+            throw new IllegalStateException("every Java platform has SHA-256", e);
+        }
+        sha.update((byte) face.ordinal());
+        for (int c : new TreeSet<>(characters)) {
+            sha.update(new byte[] {(byte) (c >> 24), (byte) (c >> 16), (byte) (c >> 8), (byte) c});
+        }
+        long rest = Long.remainderUnsigned(ByteBuffer.wrap(sha.digest()).getLong(), 308_915_776L);
+        StringBuilder tag = new StringBuilder();
+        for (int i = 0; i < 6; i++) {
+            tag.append((char) ('A' + rest % 26));
+            rest /= 26;
+        }
+        return tag.toString();
+    }
 
     /** Six capital letters from the face and its characters (a tag only has to tell subsets apart). */
     static String tag(Face face, Set<Integer> characters) {

@@ -365,6 +365,23 @@ public class StatementAfpGeneratorTest {
     }
 
     @Test
+    public void subsetTagsTellApartSetsTheOldHashConfused() {
+        // 31 * 192 + 255 == 31 * 193 + 224: the polynomial tag gives both the same name.
+        Set<Integer> first = Set.of(192, 255);
+        Set<Integer> second = Set.of(193, 224);
+        assertEquals("the PDF's tag collides",
+                LiberationSans.tag(LiberationSans.Face.REGULAR, first),
+                LiberationSans.tag(LiberationSans.Face.REGULAR, second));
+
+        String a = LiberationSans.subsetTag(LiberationSans.Face.REGULAR, first);
+        String b = LiberationSans.subsetTag(LiberationSans.Face.REGULAR, second);
+
+        assertThat(a).as("AFP tags differ").isNotEqualTo(b).matches("[A-Z]{6}");
+        assertEquals("same set, same tag", a,
+                LiberationSans.subsetTag(LiberationSans.Face.REGULAR, Set.of(255, 192)));
+    }
+
+    @Test
     public void fontOptionNamesTheChoices() {
         assertEquals(FontChoice.EMBED, FontChoice.named("embed"));
         assertEquals(FontChoice.REFERENCE, FontChoice.named("reference"));
