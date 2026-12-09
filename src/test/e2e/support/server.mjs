@@ -16,7 +16,7 @@ import {
 } from './env.mjs';
 
 /**
- * This run's container name, from playwright.config.mjs: the same one globalTeardown removes.
+ * This run's container name, from playwright.config.mjs: the same one teardown.mjs removes.
  * Only a name this file made is accepted, so the argument can't name anything else.
  */
 const DB_CONTAINER = process.argv[2];

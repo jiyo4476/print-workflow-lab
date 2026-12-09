@@ -24,7 +24,7 @@ export const DB_PORT = Number(process.env.PRINTLAB_E2E_DB_PORT || 15432);
 /**
  * One id per `npm run e2e`, made in Playwright's own process when its config loads this file.
  * It lives on globalThis, which belongs to that process: an environment variable could be
- * inherited, and two runs would then share one. globalTeardown runs in the same process, and
+ * inherited, and two runs would then share one. teardown.mjs runs in the same process, and
  * the config hands the server launcher DB_CONTAINER on its command line.
  */
 globalThis.printlabE2eRunId ??= `${process.pid}-${Date.now().toString(36)}`;

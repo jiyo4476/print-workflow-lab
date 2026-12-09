@@ -4,6 +4,11 @@
 // of `npm test`: that stays the fast jsdom suite.
 import { defineConfig, devices } from '@playwright/test';
 import { BASE_URL, DB_CONTAINER } from './src/test/e2e/support/env.mjs';
+import { removeRunDatabaseOnExit } from './src/test/e2e/support/teardown.mjs';
+
+// Registered before Playwright starts the web server, in the one process it never force-kills:
+// removes this run's database even when the server misses its startup timeout.
+removeRunDatabaseOnExit();
 
 export default defineConfig({
   testDir: 'src/test/e2e',
