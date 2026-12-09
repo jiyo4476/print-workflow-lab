@@ -14,14 +14,22 @@ import path from 'node:path';
 import {
   DB_IMAGE, DB_PORT, EXTERNAL_DB, HOME, INPUTS, PORT, ROOT, SAMPLES,
 } from './env.mjs';
+import { holdsRunLock, recordContainer } from './run-lock.mjs';
 
 /**
- * This run's container name, from playwright.config.mjs: the same one teardown.mjs removes.
- * Only a name this file made is accepted, so the argument can't name anything else.
+ * This run's container name, from playwright.config.mjs. Only a name env.mjs made is accepted,
+ * so the argument can't name anything else; it ends with the run's id.
  */
 const DB_CONTAINER = process.argv[2];
-if (!/^printlab-e2e-db-[0-9a-z-]+$/.test(DB_CONTAINER ?? '')) {
+const RUN_ID = /^printlab-e2e-db-([0-9a-z-]+)$/.exec(DB_CONTAINER ?? '')?.[1];
+if (!RUN_ID) {
   throw new Error('usage: node server.mjs printlab-e2e-db-<run id> (playwright.config.mjs passes it)');
+}
+/** The id Docker gave this run's container: what every clean-up removes, never a name. */
+let containerId = null;
+
+function removeOwnDatabase() {
+  if (containerId) docker(['rm', '-f', containerId]);
 }
 
 const WINDOWS = process.platform === 'win32';
@@ -76,19 +84,22 @@ function generateInputs() {
 }
 
 async function startDatabase() {
-  // Create, then start: if the name is taken, create fails and nothing is removed, so this run
-  // only ever removes a container it created itself.
+  // Create, then start, and from then on use the id create printed: if the name is taken,
+  // create fails and there is no id, so nothing is removed, here or in run-lock.mjs.
   const created = docker(['create', '--rm', '--name', DB_CONTAINER,
     '-e', 'POSTGRES_DB=printlab', '-e', 'POSTGRES_USER=printlab', '-e', 'POSTGRES_PASSWORD=printlab',
     '-p', `127.0.0.1:${DB_PORT}:5432`, DB_IMAGE], { stdio: ['ignore', 'pipe', 'inherit'] });
-  if (created.status !== 0) {
+  const id = created.stdout?.trim().split('\n').at(-1) ?? '';
+  if (created.status !== 0 || !/^[0-9a-f]{12,64}$/.test(id)) {
     throw new Error(`could not create the PostgreSQL container ${DB_CONTAINER}`);
   }
-  const started = docker(['start', DB_CONTAINER], { stdio: ['ignore', 'pipe', 'inherit'] });
+  containerId = id;
+  recordContainer(RUN_ID, containerId);
+  const started = docker(['start', containerId], { stdio: ['ignore', 'pipe', 'inherit'] });
   if (started.status !== 0) {
     // A port in use: this run's container was created but won't start. Another run's
     // container keeps the port and is never touched.
-    docker(['rm', '-f', DB_CONTAINER]);
+    removeOwnDatabase();
     throw new Error(`could not start PostgreSQL in Docker on port ${DB_PORT}; set`
       + ' PRINTLAB_E2E_DB_PORT to a free port, or PRINTLAB_E2E_DB_URL to an empty database.'
       + ' A run that was killed may have left its database running: `docker ps --filter'
@@ -96,7 +107,7 @@ async function startDatabase() {
   }
   // TCP, not the socket: the image's first start runs its init scripts on a socket-only server.
   for (let attempt = 1; attempt <= 60; attempt++) {
-    const ready = docker(['exec', DB_CONTAINER, 'pg_isready', '-h', '127.0.0.1', '-U', 'printlab',
+    const ready = docker(['exec', containerId, 'pg_isready', '-h', '127.0.0.1', '-U', 'printlab',
       '-d', 'printlab']);
     if (ready.status === 0) {
       return {
@@ -108,7 +119,7 @@ async function startDatabase() {
     await new Promise((resolve) => setTimeout(resolve, 1000));
   }
   // The clean-up below isn't installed yet, and --rm only acts once the container exits.
-  docker(['rm', '-f', DB_CONTAINER]);
+  removeOwnDatabase();
   throw new Error('PostgreSQL did not become ready');
 }
 
@@ -120,6 +131,10 @@ function databaseSettings() {
   };
 }
 
+// target/e2e belongs to the run holding the lock (run-lock.mjs): never delete it for another.
+if (!holdsRunLock(RUN_ID)) {
+  throw new Error('target/e2e.lock is not held by this run: start the suite with `npm run e2e`');
+}
 prepareHome();
 generateInputs();
 const db = EXTERNAL_DB ? databaseSettings() : await startDatabase();
@@ -134,11 +149,11 @@ const tomcat = spawn(commandLine(MVNW, ['-q', '-DskipTests', 'package', 'cargo:r
 
 function stop() {
   tomcat.kill();
-  if (!EXTERNAL_DB) docker(['rm', '-f', DB_CONTAINER]);
+  removeOwnDatabase();
 }
 process.on('SIGINT', stop);
 process.on('SIGTERM', stop);
 tomcat.on('exit', (code) => {
-  if (!EXTERNAL_DB) docker(['rm', '-f', DB_CONTAINER]);
+  removeOwnDatabase();
   process.exit(code ?? 1);
 });

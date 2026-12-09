@@ -1,0 +1,101 @@
+/*
+ * One end-to-end run per checkout at a time. The launcher deletes target/e2e before each run, so
+ * a second run in the same checkout would delete the first one's hot folders, work files and
+ * results while it is still using them.
+ *
+ * Playwright's own process takes target/e2e.lock when it loads the config, before the web server
+ * starts, and holds it until it exits: it is the one process Playwright never force-kills. The
+ * lock is a directory, because mkdir either creates it or fails, atomically, on every platform.
+ * Its `owner` file names the run (RUN_ID, which starts with that process's pid); the launcher
+ * checks it before deleting anything. Its `container` file holds the id Docker gave this run's
+ * database container, so every clean-up removes that container and no other, even one that
+ * happens to have the same name.
+ */
+import { spawnSync } from 'node:child_process';
+import fs from 'node:fs';
+import path from 'node:path';
+import { EXTERNAL_DB, RUN_ID, RUN_LOCK } from './env.mjs';
+
+const OWNER = path.join(RUN_LOCK, 'owner');
+const CONTAINER = path.join(RUN_LOCK, 'container');
+/** A lock with no owner yet may be one another run is creating this instant. */
+const OWNERLESS_GRACE_MS = 10_000;
+
+function read(file) {
+  try {
+    return fs.readFileSync(file, 'utf8').trim();
+  } catch {
+    return '';
+  }
+}
+
+function processIsAlive(pid) {
+  if (!Number.isInteger(pid) || pid <= 0) return false;
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch (error) {
+    return error.code === 'EPERM';
+  }
+}
+
+/** Removes the container with this Docker id; anything that isn't one is ignored. */
+function removeContainer(id) {
+  if (/^[0-9a-f]{12,64}$/.test(id)) {
+    spawnSync('docker', ['rm', '-f', id], { stdio: 'ignore' });
+  }
+}
+
+/** True when the run with this id holds the lock. */
+export function holdsRunLock(runId) {
+  return read(OWNER) === runId;
+}
+
+/** The launcher records the container it created, for the run that holds the lock. */
+export function recordContainer(runId, id) {
+  if (!holdsRunLock(runId)) throw new Error(`${RUN_LOCK} is not held by run ${runId}`);
+  fs.writeFileSync(CONTAINER, id);
+}
+
+/** Removes the container this run's launcher created, if it created one. */
+export function removeRunDatabase() {
+  if (!EXTERNAL_DB && holdsRunLock(RUN_ID)) removeContainer(read(CONTAINER));
+}
+
+function release() {
+  if (!holdsRunLock(RUN_ID)) return;
+  removeRunDatabase();
+  fs.rmSync(RUN_LOCK, { recursive: true, force: true });
+}
+
+/**
+ * Takes the lock for this run, or fails if another live run holds it. A lock left by a run that
+ * was killed is taken over, and the database container it recorded is removed. Workers load the
+ * config too, and skip this.
+ */
+export function holdRunLock() {
+  if (process.env.TEST_WORKER_INDEX !== undefined || globalThis.printlabE2eLockHeld) return;
+  fs.mkdirSync(path.dirname(RUN_LOCK), { recursive: true });
+  for (let attempt = 1; attempt <= 2; attempt++) {
+    try {
+      fs.mkdirSync(RUN_LOCK);
+    } catch (error) {
+      if (error.code !== 'EEXIST') throw error;
+      const owner = read(OWNER);
+      const ownerless = !owner
+        && Date.now() - fs.statSync(RUN_LOCK).mtimeMs < OWNERLESS_GRACE_MS;
+      if (ownerless || processIsAlive(Number(owner.split('-')[0]))) {
+        throw new Error(`another end-to-end run (${owner || 'starting'}) is using target/e2e in`
+          + ` this checkout; wait for it to finish. If none is running, delete ${RUN_LOCK}.`);
+      }
+      removeContainer(read(CONTAINER));
+      fs.rmSync(RUN_LOCK, { recursive: true, force: true });
+      continue;
+    }
+    fs.writeFileSync(OWNER, RUN_ID);
+    globalThis.printlabE2eLockHeld = true;
+    process.once('exit', release);
+    return;
+  }
+  throw new Error(`could not take ${RUN_LOCK}`);
+}

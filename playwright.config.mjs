@@ -4,11 +4,12 @@
 // of `npm test`: that stays the fast jsdom suite.
 import { defineConfig, devices } from '@playwright/test';
 import { BASE_URL, DB_CONTAINER } from './src/test/e2e/support/env.mjs';
-import { removeRunDatabaseOnExit } from './src/test/e2e/support/teardown.mjs';
+import { holdRunLock } from './src/test/e2e/support/run-lock.mjs';
 
-// Registered before Playwright starts the web server, in the one process it never force-kills:
-// removes this run's database even when the server misses its startup timeout.
-removeRunDatabaseOnExit();
+// Before Playwright starts the web server, in the one process it never force-kills: one run per
+// checkout, and this run's database is removed when it ends, even when the server misses its
+// startup timeout (run-lock.mjs).
+holdRunLock();
 
 export default defineConfig({
   testDir: 'src/test/e2e',
@@ -34,8 +35,8 @@ export default defineConfig({
     },
   ],
   webServer: {
-    // The launcher gets this run's container name here, not from the environment, so it is
-    // the same name globalTeardown removes and no other run's.
+    // The launcher gets this run's container name here, not from the environment: the name
+    // carries the run id it checks the lock against.
     command: `node src/test/e2e/support/server.mjs ${DB_CONTAINER}`,
     url: `${BASE_URL}/api/health`,
     // The first run downloads Tomcat and builds the WAR.

@@ -45,7 +45,9 @@ Docker, Docker Compose and curl), and deploys `main`. All must be green. Don't a
 Actions workflows (Q-10). The Playwright suite
 (`src/test/e2e/`, `playwright.config.mjs`) is not in CI: run it before a PR that changes the
 dashboard or the API. Its launcher makes a fresh `PRINTLAB_HOME` in `target/e2e/`, never the
-real folders, and the specs wait with `expect.poll`/locators, never fixed sleeps.
+real folders, and the specs wait with `expect.poll`/locators, never fixed sleeps. One run per
+checkout at a time: `target/e2e.lock` (`support/run-lock.mjs`) is held by Playwright's own
+process for the run and records the database container's id, which every clean-up removes.
 
 **Coverage gate:** `coverage.line.minimum` in `pom.xml` (JaCoCo; `testdata/` and `App` are
 excluded). Never lower it to get a change through; add tests. To raise it, set it to the

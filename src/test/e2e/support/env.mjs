@@ -11,6 +11,8 @@ export const E2E_DIR = path.join(ROOT, 'target', 'e2e');
 export const HOME = path.join(E2E_DIR, 'home');
 /** Where the launcher writes the sample inputs before the app starts. */
 export const INPUTS = path.join(E2E_DIR, 'inputs');
+/** One run per checkout (run-lock.mjs): outside E2E_DIR, which each run deletes. */
+export const RUN_LOCK = path.join(ROOT, 'target', 'e2e.lock');
 
 export const PORT = Number(process.env.PRINTLAB_E2E_PORT || 8095);
 export const BASE_URL = `http://localhost:${PORT}`;
@@ -24,8 +26,9 @@ export const DB_PORT = Number(process.env.PRINTLAB_E2E_DB_PORT || 15432);
 /**
  * One id per `npm run e2e`, made in Playwright's own process when its config loads this file.
  * It lives on globalThis, which belongs to that process: an environment variable could be
- * inherited, and two runs would then share one. teardown.mjs runs in the same process, and
- * the config hands the server launcher DB_CONTAINER on its command line.
+ * inherited, and two runs would then share one. The lock (run-lock.mjs) and teardown.mjs use
+ * it in the same process, and the config hands the server launcher DB_CONTAINER, which carries
+ * it, on its command line.
  */
 globalThis.printlabE2eRunId ??= `${process.pid}-${Date.now().toString(36)}`;
 export const RUN_ID = globalThis.printlabE2eRunId;
