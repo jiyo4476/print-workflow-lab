@@ -18,6 +18,11 @@ import { EXTERNAL_DB, RUN_ID, RUN_LOCK } from './env.mjs';
 
 const OWNER = path.join(RUN_LOCK, 'owner');
 const CONTAINER = path.join(RUN_LOCK, 'container');
+/**
+ * Held while a stale lock is checked and removed. Only a takeover removes another run's lock, so
+ * with one takeover at a time the lock removed is the one just found stale, never a newer run's.
+ */
+const TAKEOVER = `${RUN_LOCK}.takeover`;
 /** A lock with no owner yet may be one another run is creating this instant. */
 const OWNERLESS_GRACE_MS = 10_000;
 
@@ -78,6 +83,45 @@ function release() {
   }
 }
 
+/** Fails unless the lock is stale: its owner has exited, or it never got one. */
+function checkStale() {
+  let created;
+  try {
+    created = fs.statSync(RUN_LOCK).mtimeMs;
+  } catch (error) {
+    if (error.code === 'ENOENT') return; // released meanwhile: nothing to take over
+    throw error;
+  }
+  const owner = read(OWNER);
+  const ownerless = !owner && Date.now() - created < OWNERLESS_GRACE_MS;
+  if (ownerless || processIsAlive(Number(owner.split('-')[0]))) {
+    throw new Error(`another end-to-end run (${owner || 'starting'}) is using target/e2e in`
+      + ` this checkout; wait for it to finish. If none is running, delete ${RUN_LOCK}.`);
+  }
+}
+
+/**
+ * Removes a stale lock and the container it recorded, holding TAKEOVER so no other run can
+ * replace the lock between the check and the removal. A run that finds TAKEOVER taken stops:
+ * the run taking over will hold the checkout anyway.
+ */
+function takeOverStaleLock() {
+  try {
+    fs.mkdirSync(TAKEOVER);
+  } catch (error) {
+    if (error.code !== 'EEXIST') throw error;
+    throw new Error(`another end-to-end run is taking over ${RUN_LOCK} in this checkout. If none`
+      + ` is running, delete ${TAKEOVER}.`);
+  }
+  try {
+    checkStale();
+    removeContainer(read(CONTAINER));
+    fs.rmSync(RUN_LOCK, { recursive: true, force: true });
+  } finally {
+    fs.rmSync(TAKEOVER, { recursive: true, force: true });
+  }
+}
+
 /**
  * Takes the lock for this run, or fails if another live run holds it. A lock left by a run that
  * was killed is taken over, and the database container it recorded is removed. Workers load the
@@ -91,15 +135,8 @@ export function holdRunLock() {
       fs.mkdirSync(RUN_LOCK);
     } catch (error) {
       if (error.code !== 'EEXIST') throw error;
-      const owner = read(OWNER);
-      const ownerless = !owner
-        && Date.now() - fs.statSync(RUN_LOCK).mtimeMs < OWNERLESS_GRACE_MS;
-      if (ownerless || processIsAlive(Number(owner.split('-')[0]))) {
-        throw new Error(`another end-to-end run (${owner || 'starting'}) is using target/e2e in`
-          + ` this checkout; wait for it to finish. If none is running, delete ${RUN_LOCK}.`);
-      }
-      removeContainer(read(CONTAINER));
-      fs.rmSync(RUN_LOCK, { recursive: true, force: true });
+      checkStale(); // fail fast, without TAKEOVER, when a live run holds it
+      takeOverStaleLock();
       continue;
     }
     fs.writeFileSync(OWNER, RUN_ID);
