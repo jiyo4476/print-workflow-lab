@@ -15,9 +15,11 @@ import java.util.Locale;
  * full font name, and PTOCA text in it is UTF-16BE.
  *
  * <p>The layouts follow "Using OpenType Fonts in an AFP System" (G544-5876) and the MO:DCA
- * Reference, cross-checked against Apache FOP's AFP output and a production sample (the AFPWorld
- * healthcare letter, whose pages map their TrueType fonts with an MDR and whose inline resource
- * has the same BRS and BOC triplet shapes):
+ * Reference, and match what Apache FOP writes for a TrueType font (its {@code AFPTrailerFont},
+ * {@code ActiveEnvironmentGroup} and {@code Registry}, and the field and triplet sequence its
+ * {@code AFPTrueTypeTestCase} expects), cross-checked against a production sample (the AFPWorld
+ * healthcare letter, whose pages map their TrueType fonts with an MDR and whose BOC has the same
+ * shape):
  * <ul>
  *   <li><b>MDR repeating group</b>: its 2-byte length, then the Coded Graphic Character Set
  *   Global ID triplet (X'01', CCSID 1200: the text is UTF-16BE), a Fully Qualified Name triplet
@@ -28,11 +30,12 @@ import java.util.Locale;
  *   Descriptor triplet (X'8B': technology X'20' TrueType/OpenType, the size in 1440ths of an inch,
  *   encoding environment X'0003' Microsoft and encoding ID X'0001' Unicode).</li>
  *   <li><b>Inline resource</b>: {@code BRS} (8-byte name, 2 reserved bytes, a Resource Object Type
- *   triplet X'21' with type X'92' object container, the Object Classification triplet, and a Fully
- *   Qualified Name triplet X'02' type X'01' with the full font name in UTF-16BE, which is how the
- *   print server matches the MDR to it), then {@code BOC} (the same name and Object
- *   Classification), the font file in {@code OCD} fields, {@code EOC} and {@code ERS}. It goes in
- *   the print file level resource group, before the {@code BDT}.</li>
+ *   triplet X'21' with type X'92' object container, the Object Classification triplet, the X'01'
+ *   triplet with CCSID 1200, which says the name after it is UTF-16BE, and a Fully Qualified Name
+ *   triplet X'02' type X'01' with the full font name, which is how the print server matches the
+ *   MDR to it), then {@code BOC} (the same name and an Object Classification that says the data
+ *   is in the container's OCD fields), the font file in {@code OCD} fields, {@code EOC} and
+ *   {@code ERS}. It goes in the print file level resource group, before the {@code BDT}.</li>
  * </ul>
  * A font that is only referenced has no resource in the file: the printer or print server finds
  * it by its full font name in its font library (on InfoPrint and ProcessDirector systems, the
@@ -75,10 +78,13 @@ public final class DataObjectFont {
     /**
      * Structure flags: two bits each for "carried in an object container", "the container has an
      * object environment group" and "the data is in OCD fields", B'11' for yes and B'01' for no.
-     * The inline resource is in a container, in OCD fields, with no OEG.
+     * The BOC's: the font is in the container, in OCD fields, with no OEG.
      */
-    static final int STRUCTURE_INLINE = 0xDC00;
-    /** The MDR's classification says nothing about a container, as Apache FOP writes it. */
+    static final int STRUCTURE_CONTAINER = 0xDC00;
+    /**
+     * The MDR's and the BRS's: B'01' for all three, as Apache FOP writes them (only the BOC
+     * describes the container itself).
+     */
     static final int STRUCTURE_REFERENCE = 0x5400;
 
     private DataObjectFont() {}
@@ -99,8 +105,7 @@ public final class DataObjectFont {
                     + " points, not " + pointSize);
         }
         ByteArrayOutputStream group = new ByteArrayOutputStream();
-        group.writeBytes(new byte[] {6, TRIPLET_CGCSGID, 0, 0,
-            (byte) (CCSID_UTF16BE >> 8), (byte) CCSID_UTF16BE});
+        group.writeBytes(utf16Encoding());
         group.writeBytes(nameTriplet(FQN_DATA_OBJECT_EXTERNAL_REF, fullName));
         group.writeBytes(new byte[] {5, TRIPLET_FQN, (byte) FQN_DATA_OBJECT_INTERNAL_REF,
             FQN_FORMAT_CHARACTER_STRING, (byte) localId});
@@ -129,9 +134,10 @@ public final class DataObjectFont {
         out.write(FieldType.BRS, concat(name, new byte[2],
                 new byte[] {10, TRIPLET_RESOURCE_OBJECT_TYPE, (byte) OBJECT_TYPE_CONTAINER,
                     0, 0, 0, 0, 0, 0, 0},
-                objectClassification(STRUCTURE_INLINE),
+                objectClassification(STRUCTURE_REFERENCE),
+                utf16Encoding(),
                 nameTriplet(FQN_REPLACE_FIRST_GID, fullName)));
-        out.write(FieldType.BOC, concat(name, objectClassification(STRUCTURE_INLINE)));
+        out.write(FieldType.BOC, concat(name, objectClassification(STRUCTURE_CONTAINER)));
         for (int at = 0; at < program.length; at += OCD_CHUNK) {
             out.write(FieldType.OCD,
                     Arrays.copyOfRange(program, at, Math.min(program.length, at + OCD_CHUNK)));
@@ -172,6 +178,15 @@ public final class DataObjectFont {
     /** Text for a page in a data-object font: UTF-16BE, as the MDR's CCSID 1200 says. */
     public static byte[] encode(String text) {
         return text.getBytes(StandardCharsets.UTF_16BE);
+    }
+
+    /**
+     * The Coded Graphic Character Set Global ID triplet in its CCSID form (length 6, X'01', GCSGID
+     * X'0000', CCSID 1200): the names and text after it are UTF-16BE.
+     */
+    private static byte[] utf16Encoding() {
+        return new byte[] {6, TRIPLET_CGCSGID, 0, 0, (byte) (CCSID_UTF16BE >> 8),
+            (byte) CCSID_UTF16BE};
     }
 
     /** A Fully Qualified Name triplet: length, X'02', type, format X'00', the name in UTF-16BE. */

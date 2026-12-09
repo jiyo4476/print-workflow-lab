@@ -419,7 +419,7 @@ The text is in **Liberation Sans**, a free TrueType font (SIL Open Font License,
 ```
 BRG                         --font embed only
   BRS TTF00001              X'21' object container, X'10' data-object font (TrueType OID),
-                            X'02' type X'01' full font name
+                            X'01' CCSID 1200, X'02' type X'01' full font name
     BOC TTF00001
       OCD ...               the subset font file, 8 KB per field
     EOC
@@ -434,7 +434,8 @@ BDT PRINTRUN
 
 A TrueType font isn't a FOCA font, so it is mapped with a Map Data Resource (MDR) as a
 *data-object font*, not with a Map Coded Font (MCF), and the printer matches it by full font name
-(read from the font's own `name` table). Embedding makes the file print anywhere; `SplitAfp`
+(read from the font's own `name` table). The fields and triplets match what Apache FOP writes for
+a TrueType font; `DataObjectFontTest` checks them against FOP's own test expectations. Embedding makes the file print anywhere; `SplitAfp`
 copies the resource group into every document, so each one does too. That's why the embedded font
 is a subset holding only the run's characters (a small part of the 400 KB face, copied per document), with
 a tag in its name so a printer that keeps fonts by name never takes it for the installed face.

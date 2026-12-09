@@ -9,6 +9,7 @@ import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.BitSet;
 import java.util.List;
@@ -151,7 +152,7 @@ public class DataObjectFontTest {
     }
 
     @Test
-    public void brsNamesTheResourceAndTheFontAndClassifiesItAsAnInlineContainer()
+    public void brsNamesTheResourceAndTheFontInUtf16AndBocClassifiesTheContainer()
             throws IOException {
         List<StructuredField> fields = written("TTF00001", "Liberation Sans", program(64));
 
@@ -159,13 +160,107 @@ public class DataObjectFontTest {
         byte[] name = utf16("Liberation Sans");
         assertArrayEquals("BRS", concat(token, new byte[2],
                 new byte[] {10, 0x21, (byte) 0x92, 0, 0, 0, 0, 0, 0, 0},
-                objectClassification(0xDC00),
+                objectClassification(0x5400),
+                new byte[] {6, 0x01, 0, 0, 0x04, (byte) 0xB0},
                 new byte[] {(byte) (4 + name.length), 0x02, 0x01, 0x00}, name),
                 fields.get(0).data());
         assertArrayEquals("BOC", concat(token, objectClassification(0xDC00)),
                 fields.get(1).data());
         assertArrayEquals("EOC", new byte[0], fields.get(5).data());
         assertArrayEquals("ERS", token, fields.get(6).data());
+    }
+
+    // --- Against Apache FOP -------------------------------------------------------------------
+    //
+    // The expected values below are not taken from DataObjectFont: they are what Apache FOP writes
+    // for a TrueType font (xmlgraphics-fop at deadc1c, 2026-12-04). The triplet sequences are the
+    // ones its AFPTrueTypeTestCase expects for "MAP DATA_RESOURCE" and "BEGIN NAME_RESOURCE"; the
+    // values come from its Registry (the OID), EncodingTriplet(1200), ObjectClassificationTriplet
+    // with setupTruetypeMDR(res, false) for the MDR and BRS and (res, true) for the BOC, and
+    // DataObjectFontTriplet. The triplets are found with the parser below, not by offset.
+
+    private static final byte[] FOP_TRUETYPE_OID =
+            {0x06, 0x07, 0x2B, 0x12, 0x00, 0x04, 0x01, 0x01, 0x33};
+
+    /** A triplet as read: its ID and its bytes after the length and ID. */
+    private record Triplet(int id, byte[] body) {
+        int u8(int at) {
+            return body[at] & 0xFF;
+        }
+
+        int u16(int at) {
+            return (u8(at) << 8) | u8(at + 1);
+        }
+    }
+
+    /** The triplets from {@code at} to the end, each sized by its own length byte. */
+    private static List<Triplet> triplets(byte[] data, int at) {
+        List<Triplet> triplets = new ArrayList<>();
+        while (at < data.length) {
+            int length = data[at] & 0xFF;
+            assertThat(length).as("triplet length at %d", at).isBetween(2, data.length - at);
+            triplets.add(new Triplet(data[at + 1] & 0xFF,
+                    Arrays.copyOfRange(data, at + 2, at + length)));
+            at += length;
+        }
+        return triplets;
+    }
+
+    private static List<Integer> ids(List<Triplet> triplets) {
+        return triplets.stream().map(Triplet::id).toList();
+    }
+
+    private static void assertDataObjectFontClassification(Triplet triplet, int structure) {
+        assertEquals("X'10'", 0x10, triplet.id());
+        assertEquals("class: data-object font", 0x41, triplet.u8(1));
+        assertEquals("structure flags", structure, triplet.u16(4));
+        assertArrayEquals("OID", FOP_TRUETYPE_OID,
+                Arrays.copyOfRange(triplet.body(), 6, 6 + FOP_TRUETYPE_OID.length));
+    }
+
+    @Test
+    public void mdrGroupHasTheTripletsFopWritesForATrueTypeFont() {
+        byte[] group = DataObjectFont.mapDataResource("DejaVu LGC Serif", 2, 12);
+
+        List<Triplet> triplets = triplets(group, 2);
+
+        // AFPTrueTypeTestCase: "MAP DATA_RESOURCE Triplets: 0x01,FULLY_QUALIFIED_NAME,
+        // FULLY_QUALIFIED_NAME,OBJECT_CLASSIFICATION,DATA_OBJECT_FONT_DESCRIPTOR"
+        assertEquals("MDR triplets", List.of(0x01, 0x02, 0x02, 0x10, 0x8B), ids(triplets));
+        assertEquals("CCSID 1200", 1200, triplets.get(0).u16(2));
+        assertEquals("FQN type: data-object external reference", 0xDE, triplets.get(1).u8(0));
+        assertEquals("full font name", "DejaVu LGC Serif", new String(triplets.get(1).body(), 2,
+                triplets.get(1).body().length - 2, StandardCharsets.UTF_16BE));
+        assertEquals("FQN type: data-object internal reference", 0xBE, triplets.get(2).u8(0));
+        assertEquals("local ID", 2, triplets.get(2).u8(2));
+        assertDataObjectFontClassification(triplets.get(3), 0x5400);
+        Triplet descriptor = triplets.get(4);
+        assertEquals("descriptor length", 14, descriptor.body().length);
+        assertEquals("technology: TrueType/OpenType", 0x20, descriptor.u8(1));
+        assertEquals("size in 1/20 pt", 240, descriptor.u16(2));
+        assertEquals("encoding environment: Microsoft", 3, descriptor.u16(8));
+        assertEquals("encoding ID: Unicode", 1, descriptor.u16(10));
+    }
+
+    @Test
+    public void resourceHasTheFieldsAndTripletsFopWritesForATrueTypeFont() throws IOException {
+        List<StructuredField> fields = written("TTF00001", "DejaVu LGC Serif", program(64));
+
+        // AFPTrueTypeTestCase: "BEGIN NAME_RESOURCE ... Triplets: OBJECT_FUNCTION_SET_SPECIFICATION,
+        // OBJECT_CLASSIFICATION,0x01,FULLY_QUALIFIED_NAME". (FOP names X'21' by its old name; it
+        // is the Resource Object Type triplet.)
+        List<Triplet> brs = triplets(fields.get(0).data(), 10);
+        assertEquals("BRS triplets", List.of(0x21, 0x10, 0x01, 0x02), ids(brs));
+        assertEquals("resource type: object container", 0x92, brs.get(0).u8(0));
+        assertDataObjectFontClassification(brs.get(1), 0x5400);
+        assertEquals("CCSID 1200: the name is UTF-16BE", 1200, brs.get(2).u16(2));
+        assertEquals("FQN type: replace first GID name", 0x01, brs.get(3).u8(0));
+        assertEquals("full font name", "DejaVu LGC Serif", new String(brs.get(3).body(), 2,
+                brs.get(3).body().length - 2, StandardCharsets.UTF_16BE));
+
+        List<Triplet> boc = triplets(fields.get(1).data(), 8);
+        assertEquals("BOC triplets", List.of(0x10), ids(boc));
+        assertDataObjectFontClassification(boc.get(0), 0xDC00);
     }
 
     @Test
