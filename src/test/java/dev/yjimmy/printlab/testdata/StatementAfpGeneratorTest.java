@@ -246,7 +246,8 @@ public class StatementAfpGeneratorTest {
                 .forEach(f -> program.writeBytes(f.data()));
 
         Set<Integer> characters = StatementAfpGenerator.characters(run);
-        assertThat(characters).contains((int) 'A', (int) '0', (int) '$');
+        // "Account:", dates and amounts are on every statement.
+        assertThat(characters).contains((int) 'A', (int) '0', (int) ':', (int) '.');
         try (TrueTypeFont ttf = new TTFParser().parse(
                 new RandomAccessReadBuffer(program.toByteArray()))) {
             for (int c : characters) {
@@ -343,6 +344,18 @@ public class StatementAfpGeneratorTest {
                 coded);
 
         assertArrayEquals(Files.readAllBytes(plain), Files.readAllBytes(coded));
+    }
+
+    @Test
+    public void characterTheFontLacksFailsBeforeAnythingIsWritten() {
+        // U+6F22 (a CJK ideograph) isn't in Liberation Sans: the run fails while the font is
+        // chosen, before a resource group or a page is written, embedded or referenced.
+        for (boolean embed : List.of(true, false)) {
+            assertThat(assertThrows(IllegalArgumentException.class,
+                    () -> LiberationSans.afpFont(embed, 10, Set.of((int) 'A', 0x6F22)))
+                    .getMessage()).as("embed " + embed)
+                    .contains("U+6F22").contains("Liberation Sans");
+        }
     }
 
     @Test

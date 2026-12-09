@@ -166,8 +166,9 @@ public class DataObjectFontTest {
                 fields.get(0).data());
         assertArrayEquals("BOC", concat(token, objectClassification(0xDC00)),
                 fields.get(1).data());
-        assertArrayEquals("EOC", new byte[0], fields.get(5).data());
-        assertArrayEquals("ERS", token, fields.get(6).data());
+        // A 64-byte program is one OCD: BRS, BOC, OCD, EOC, ERS.
+        assertArrayEquals("EOC", new byte[0], fields.get(3).data());
+        assertArrayEquals("ERS", token, fields.get(4).data());
     }
 
     // --- Against Apache FOP -------------------------------------------------------------------

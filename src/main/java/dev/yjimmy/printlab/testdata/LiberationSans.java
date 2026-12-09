@@ -8,6 +8,7 @@ import java.io.InputStream;
 import java.io.UncheckedIOException;
 import java.util.EnumMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 import java.util.TreeSet;
@@ -127,9 +128,12 @@ final class LiberationSans {
             }
             CmapLookup cmap = ttf.getUnicodeCmapLookup();
             for (int c : characters) {
-                if (cmap.getGlyphId(c) != 0) {
-                    covered.add(c);
+                if (cmap.getGlyphId(c) == 0) {
+                    // Fail here, before the writer has put a resource group in the file.
+                    throw new IllegalArgumentException(String.format(Locale.ROOT,
+                            "the font \"%s\" has no glyph for U+%04X", fullName, c));
                 }
+                covered.add(c);
             }
         }
         if (!embed) {
