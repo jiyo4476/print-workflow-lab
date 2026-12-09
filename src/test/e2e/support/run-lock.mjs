@@ -21,11 +21,16 @@ const CONTAINER = path.join(RUN_LOCK, 'container');
 /** A lock with no owner yet may be one another run is creating this instant. */
 const OWNERLESS_GRACE_MS = 10_000;
 
+/**
+ * The file's text, or '' when it doesn't exist. Any other error (EACCES, say) is thrown: an
+ * owner that can't be read is unknown, not absent, so nothing may be taken over or deleted.
+ */
 function read(file) {
   try {
     return fs.readFileSync(file, 'utf8').trim();
-  } catch {
-    return '';
+  } catch (error) {
+    if (error.code === 'ENOENT') return '';
+    throw error;
   }
 }
 
@@ -63,9 +68,14 @@ export function removeRunDatabase() {
 }
 
 function release() {
-  if (!holdsRunLock(RUN_ID)) return;
-  removeRunDatabase();
-  fs.rmSync(RUN_LOCK, { recursive: true, force: true });
+  try {
+    if (!holdsRunLock(RUN_ID)) return;
+    removeRunDatabase();
+    fs.rmSync(RUN_LOCK, { recursive: true, force: true });
+  } catch (error) {
+    // At exit there's no one to throw to: leave the lock, and say why.
+    process.stderr.write(`could not release ${RUN_LOCK}: ${error.message}\n`);
+  }
 }
 
 /**
