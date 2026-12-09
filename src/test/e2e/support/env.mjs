@@ -22,16 +22,14 @@ export const BASE_URL = `http://localhost:${PORT}`;
 export const EXTERNAL_DB = Boolean(process.env.PRINTLAB_E2E_DB_URL);
 export const DB_PORT = Number(process.env.PRINTLAB_E2E_DB_PORT || 15432);
 /**
- * One id per `npm run e2e`. Playwright loads this file (through its config) in its own process
- * first, and sets the id there; the server launcher and the workers it starts inherit it, and
- * globalTeardown runs in that same process, so they all agree on it.
+ * One id per `npm run e2e`, made in Playwright's own process when its config loads this file.
+ * It lives on globalThis, which belongs to that process: an environment variable could be
+ * inherited, and two runs would then share one. globalTeardown runs in the same process, and
+ * the config hands the server launcher DB_CONTAINER on its command line.
  */
-process.env.PRINTLAB_E2E_RUN_ID ||= `${process.pid}-${Date.now().toString(36)}`;
-export const RUN_ID = process.env.PRINTLAB_E2E_RUN_ID;
-/**
- * This run's own container: nothing here removes a container by any other name, so a second
- * run, even on the same port, can't remove this run's database.
- */
+globalThis.printlabE2eRunId ??= `${process.pid}-${Date.now().toString(36)}`;
+export const RUN_ID = globalThis.printlabE2eRunId;
+/** This run's own throwaway database container (when PRINTLAB_E2E_DB_URL is not set). */
 export const DB_CONTAINER = `printlab-e2e-db-${RUN_ID}`;
 /** The image docker-compose.yml and the Jenkinsfile use. */
 export const DB_IMAGE =

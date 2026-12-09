@@ -3,7 +3,7 @@
 // PostgreSQL in Docker, feeds it seeded sample runs, and drives it with Chromium. It is not part
 // of `npm test`: that stays the fast jsdom suite.
 import { defineConfig, devices } from '@playwright/test';
-import { BASE_URL } from './src/test/e2e/support/env.mjs';
+import { BASE_URL, DB_CONTAINER } from './src/test/e2e/support/env.mjs';
 
 export default defineConfig({
   testDir: 'src/test/e2e',
@@ -29,7 +29,9 @@ export default defineConfig({
     },
   ],
   webServer: {
-    command: 'node src/test/e2e/support/server.mjs',
+    // The launcher gets this run's container name here, not from the environment, so it is
+    // the same name globalTeardown removes and no other run's.
+    command: `node src/test/e2e/support/server.mjs ${DB_CONTAINER}`,
     url: `${BASE_URL}/api/health`,
     // The first run downloads Tomcat and builds the WAR.
     timeout: 600_000,

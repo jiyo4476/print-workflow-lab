@@ -12,8 +12,17 @@ import { spawn, spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import {
-  DB_CONTAINER, DB_IMAGE, DB_PORT, EXTERNAL_DB, HOME, INPUTS, PORT, ROOT, SAMPLES,
+  DB_IMAGE, DB_PORT, EXTERNAL_DB, HOME, INPUTS, PORT, ROOT, SAMPLES,
 } from './env.mjs';
+
+/**
+ * This run's container name, from playwright.config.mjs: the same one globalTeardown removes.
+ * Only a name this file made is accepted, so the argument can't name anything else.
+ */
+const DB_CONTAINER = process.argv[2];
+if (!/^printlab-e2e-db-[0-9a-z-]+$/.test(DB_CONTAINER ?? '')) {
+  throw new Error('usage: node server.mjs printlab-e2e-db-<run id> (playwright.config.mjs passes it)');
+}
 
 const WINDOWS = process.platform === 'win32';
 // An absolute path, quoted for the shell: cmd.exe may be set not to look in the working
@@ -67,12 +76,17 @@ function generateInputs() {
 }
 
 async function startDatabase() {
-  // DB_CONTAINER is this run's own name (env.mjs): there is never an old one to remove first.
-  const started = docker(['run', '-d', '--rm', '--name', DB_CONTAINER,
+  // Create, then start: if the name is taken, create fails and nothing is removed, so this run
+  // only ever removes a container it created itself.
+  const created = docker(['create', '--rm', '--name', DB_CONTAINER,
     '-e', 'POSTGRES_DB=printlab', '-e', 'POSTGRES_USER=printlab', '-e', 'POSTGRES_PASSWORD=printlab',
     '-p', `127.0.0.1:${DB_PORT}:5432`, DB_IMAGE], { stdio: ['ignore', 'pipe', 'inherit'] });
+  if (created.status !== 0) {
+    throw new Error(`could not create the PostgreSQL container ${DB_CONTAINER}`);
+  }
+  const started = docker(['start', DB_CONTAINER], { stdio: ['ignore', 'pipe', 'inherit'] });
   if (started.status !== 0) {
-    // A port in use leaves this run's container created but not started; another run's
+    // A port in use: this run's container was created but won't start. Another run's
     // container keeps the port and is never touched.
     docker(['rm', '-f', DB_CONTAINER]);
     throw new Error(`could not start PostgreSQL in Docker on port ${DB_PORT}; set`
