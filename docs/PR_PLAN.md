@@ -143,6 +143,7 @@ Every PR adds tests at the levels below, in proportion to what it changes:
 | **Workflow / integration** | A real workflow YAML end to end on generated input; repositories against a database; HTTP endpoints | JUnit 4, H2, embedded Tomcat (`TomcatTestServer`) + `java.net.http.HttpClient` | Yes |
 | **Differential** | Our PDF readers against a trusted implementation (PDFBox) on the same files; for AFP, writer → reader round trips | JUnit 4 + PDFBox as oracle | Yes |
 | **Dashboard** | Marionette Views, controllers and the Application: rendering, escaping, empty states, requests, polling, teardown | Mocha + jsdom (`npm test`, specs in `src/test/js/`), `Backbone.ajax` stubbed, Sinon fake timers for polling | Yes |
+| **End to end** | The WAR on Tomcat with PostgreSQL, fed seeded runs through the hot folders, driven in a real browser: navigation, search, Retry, Reprint, escaping, security headers | Playwright (`npm run e2e`, specs in `src/test/e2e/`) | No |
 | **Manual** | Things that need eyes: opening AFP in a viewer, the dashboard in a real Tomcat, the demo | Checklist in the PR description | No |
 
 Java tests use **JUnit 4** (4.13.2), the version common in long-lived enterprise Java
