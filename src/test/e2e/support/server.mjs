@@ -88,6 +88,8 @@ async function startDatabase() {
     }
     await new Promise((resolve) => setTimeout(resolve, 1000));
   }
+  // The clean-up below isn't installed yet, and --rm only acts once the container exits.
+  docker(['rm', '-f', DB_CONTAINER]);
   throw new Error('PostgreSQL did not become ready');
 }
 

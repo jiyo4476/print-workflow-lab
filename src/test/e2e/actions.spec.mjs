@@ -3,7 +3,7 @@
  * the jobs when confirmed.
  */
 import { test, expect } from './support/fixtures.mjs';
-import { allJobs, job, seededJobs } from './support/api.mjs';
+import { allJobs, documentsOf, job, seededJobs } from './support/api.mjs';
 
 /** Counts the page's POSTs to the API, to show a cancelled action sent nothing. */
 function countPosts(page) {
@@ -32,6 +32,18 @@ test('a failed job shows its error, and Retry runs it again from the failed step
   await page.goto(`/#jobs/${failed.id}`);
   await expect(page.locator('.job-detail')).toContainText(failed.errorMessage);
 
+  // The job fails again within moments, and the refresh that sees it clears the message
+  // ('retry:started'). Hold the page's reads of this job until the message has been checked.
+  // A failed job isn't polled, so nothing is in flight when the hold starts.
+  let release;
+  const held = new Promise((resolve) => { release = resolve; });
+  const jobPath = `/api/jobs/${encodeURIComponent(failed.id)}`;
+  const readsOfJob = (url) => url.pathname === jobPath || url.pathname.startsWith(`${jobPath}/`);
+  await page.route(readsOfJob, async (route) => {
+    if (route.request().method() === 'GET') await held;
+    await route.continue();
+  });
+
   let question;
   page.once('dialog', (dialog) => { question = dialog.message(); dialog.accept(); });
   await page.getByRole('button', { name: 'Retry' }).click();
@@ -39,6 +51,8 @@ test('a failed job shows its error, and Retry runs it again from the failed step
   await expect(page.locator('.job-actions .action-message'))
     .toHaveText('Retry queued from step split-and-index.');
   expect(question).toBe(`Retry job ${failed.id} from the step that failed?`);
+  release();
+  await page.unroute(readsOfJob);
 
   // The input is still not a PDF: the job runs that step again and fails again.
   await expect.poll(async () => {
@@ -69,13 +83,22 @@ test('reprinting two documents makes a new job of just those two', async ({ page
 
   await page.goto(`/#jobs/${source.id}`);
   const boxes = page.locator('input.select-document');
-  await boxes.nth(0).check();
-  await boxes.nth(1).check();
+  // Not neighbours, so the first two documents in order wouldn't pass for them.
+  const picked = [boxes.nth(0), boxes.nth(2)];
+  const selectedIds = [];
+  for (const box of picked) {
+    await box.check();
+    selectedIds.push(Number(await box.getAttribute('value')));
+  }
   await expect(page.locator('.selection-count')).toHaveText('2 documents selected');
 
   let question;
   page.once('dialog', (dialog) => { question = dialog.message(); dialog.accept(); });
+  const reprintRequest = page.waitForRequest((r) => r.method() === 'POST'
+    && new URL(r.url()).pathname === '/api/documents/reprint');
   await page.getByRole('button', { name: 'Reprint', exact: true }).click();
+  expect((await reprintRequest).postDataJSON().documentIds, 'the ids sent are the ones ticked')
+    .toEqual([...selectedIds].sort((a, b) => a - b));
 
   // The page moves to the new job and says where it came from.
   await expect(page.locator('.job-actions .action-message'))
@@ -91,4 +114,12 @@ test('reprinting two documents makes a new job of just those two', async ({ page
   expect(child.documentCount).toBe(2);
   expect((await allJobs(request)).length).toBe(jobsBefore + 1);
   await expect(page.locator('tr.document-row')).toHaveCount(2);
+
+  // The new job holds copies of the ticked documents: same account and name.
+  const who = (d) => `${d.properties.accountNumber} ${d.properties.name}`;
+  const originals = (await documentsOf(request, source.id))
+    .filter((d) => selectedIds.includes(d.id)).map(who).sort();
+  const copies = (await documentsOf(request, childId)).map(who).sort();
+  expect(originals).toHaveLength(2);
+  expect(copies, 'the reprint holds the documents that were ticked').toEqual(originals);
 });

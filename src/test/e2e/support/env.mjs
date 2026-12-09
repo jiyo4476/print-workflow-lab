@@ -20,8 +20,12 @@ export const BASE_URL = `http://localhost:${PORT}`;
  * which must then be an empty database the run may fill.
  */
 export const EXTERNAL_DB = Boolean(process.env.PRINTLAB_E2E_DB_URL);
-export const DB_CONTAINER = 'printlab-e2e-db';
 export const DB_PORT = Number(process.env.PRINTLAB_E2E_DB_PORT || 15432);
+/**
+ * Named after its port, so a run on another PRINTLAB_E2E_DB_PORT never removes this run's
+ * database. The launcher and teardown both read it from here, so they agree on it.
+ */
+export const DB_CONTAINER = `printlab-e2e-db-${DB_PORT}`;
 /** The image docker-compose.yml and the Jenkinsfile use. */
 export const DB_IMAGE =
   'postgres:17-alpine@sha256:742f40ea20b9ff2ff31db5458d127452988a2164df9e17441e191f3b72252193';
