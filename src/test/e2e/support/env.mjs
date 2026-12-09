@@ -22,10 +22,17 @@ export const BASE_URL = `http://localhost:${PORT}`;
 export const EXTERNAL_DB = Boolean(process.env.PRINTLAB_E2E_DB_URL);
 export const DB_PORT = Number(process.env.PRINTLAB_E2E_DB_PORT || 15432);
 /**
- * Named after its port, so a run on another PRINTLAB_E2E_DB_PORT never removes this run's
- * database. The launcher and teardown both read it from here, so they agree on it.
+ * One id per `npm run e2e`. Playwright loads this file (through its config) in its own process
+ * first, and sets the id there; the server launcher and the workers it starts inherit it, and
+ * globalTeardown runs in that same process, so they all agree on it.
  */
-export const DB_CONTAINER = `printlab-e2e-db-${DB_PORT}`;
+process.env.PRINTLAB_E2E_RUN_ID ||= `${process.pid}-${Date.now().toString(36)}`;
+export const RUN_ID = process.env.PRINTLAB_E2E_RUN_ID;
+/**
+ * This run's own container: nothing here removes a container by any other name, so a second
+ * run, even on the same port, can't remove this run's database.
+ */
+export const DB_CONTAINER = `printlab-e2e-db-${RUN_ID}`;
 /** The image docker-compose.yml and the Jenkinsfile use. */
 export const DB_IMAGE =
   'postgres:17-alpine@sha256:742f40ea20b9ff2ff31db5458d127452988a2164df9e17441e191f3b72252193';

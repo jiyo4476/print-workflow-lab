@@ -67,13 +67,18 @@ function generateInputs() {
 }
 
 async function startDatabase() {
-  docker(['rm', '-f', DB_CONTAINER]);
+  // DB_CONTAINER is this run's own name (env.mjs): there is never an old one to remove first.
   const started = docker(['run', '-d', '--rm', '--name', DB_CONTAINER,
     '-e', 'POSTGRES_DB=printlab', '-e', 'POSTGRES_USER=printlab', '-e', 'POSTGRES_PASSWORD=printlab',
     '-p', `127.0.0.1:${DB_PORT}:5432`, DB_IMAGE], { stdio: ['ignore', 'pipe', 'inherit'] });
   if (started.status !== 0) {
+    // A port in use leaves this run's container created but not started; another run's
+    // container keeps the port and is never touched.
+    docker(['rm', '-f', DB_CONTAINER]);
     throw new Error(`could not start PostgreSQL in Docker on port ${DB_PORT}; set`
-      + ' PRINTLAB_E2E_DB_PORT to a free port, or PRINTLAB_E2E_DB_URL to an empty database');
+      + ' PRINTLAB_E2E_DB_PORT to a free port, or PRINTLAB_E2E_DB_URL to an empty database.'
+      + ' A run that was killed may have left its database running: `docker ps --filter'
+      + ' name=printlab-e2e-db-` lists them, and `docker rm -f <name>` removes one.');
   }
   // TCP, not the socket: the image's first start runs its init scripts on a socket-only server.
   for (let attempt = 1; attempt <= 60; attempt++) {
