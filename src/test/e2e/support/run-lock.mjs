@@ -18,6 +18,8 @@ import { EXTERNAL_DB, RUN_ID, RUN_LOCK } from './env.mjs';
 
 const OWNER = path.join(RUN_LOCK, 'owner');
 const CONTAINER = path.join(RUN_LOCK, 'container');
+/** The Docker daemon that issued the container id: another daemon can't vouch for it. */
+const DAEMON = path.join(RUN_LOCK, 'daemon');
 /**
  * Held while a stale lock is checked and removed. Only a takeover removes another run's lock, so
  * with one takeover at a time the lock removed is the one just found stale, never a newer run's.
@@ -56,8 +58,18 @@ function processIsAlive(pid) {
  */
 function removeContainer(id) {
   if (!/^[0-9a-f]{12,64}$/.test(id)) return true;
+  // A different daemon would answer "no such container" for a database still running on the one
+  // that created it, so the id is only dropped when the daemon is the recorded one.
+  const recorded = read(DAEMON);
+  if (!recorded || daemonId() !== recorded) return false;
   const result = spawnSync('docker', ['rm', '-f', id], { encoding: 'utf8' });
   return result.status === 0 || /no such container/i.test(result.stderr ?? '');
+}
+
+/** The id of the Docker daemon the docker CLI is talking to, or '' if it can't be read. */
+function daemonId() {
+  const result = spawnSync('docker', ['info', '--format', '{{.ID}}'], { encoding: 'utf8' });
+  return result.status === 0 ? result.stdout.trim() : '';
 }
 
 /** True when the run with this id holds the lock. */
@@ -68,6 +80,7 @@ export function holdsRunLock(runId) {
 /** The launcher records the container it created, for the run that holds the lock. */
 export function recordContainer(runId, id) {
   if (!holdsRunLock(runId)) throw new Error(`${RUN_LOCK} is not held by run ${runId}`);
+  fs.writeFileSync(DAEMON, daemonId());
   fs.writeFileSync(CONTAINER, id);
 }
 
@@ -93,13 +106,16 @@ function release() {
   }
 }
 
-/** Fails unless the lock is stale: its owner has exited, or it never got one. */
+/**
+ * Fails unless the lock is stale: its owner has exited, or it never got one. Returns false when
+ * there is no lock any more, true when it is stale.
+ */
 function checkStale() {
   let created;
   try {
     created = fs.statSync(RUN_LOCK).mtimeMs;
   } catch (error) {
-    if (error.code === 'ENOENT') return; // released meanwhile: nothing to take over
+    if (error.code === 'ENOENT') return false; // released meanwhile: nothing to take over
     throw error;
   }
   const owner = read(OWNER);
@@ -108,6 +124,7 @@ function checkStale() {
     throw new Error(`another end-to-end run (${owner || 'starting'}) is using target/e2e in`
       + ` this checkout; wait for it to finish. If none is running, delete ${RUN_LOCK}.`);
   }
+  return true;
 }
 
 /**
@@ -124,11 +141,12 @@ function takeOverStaleLock() {
       + ` is running, delete ${TAKEOVER}.`);
   }
   try {
-    checkStale();
+    if (!checkStale()) return; // released, and maybe retaken, meanwhile: leave it alone
     const container = read(CONTAINER);
     if (!removeContainer(container)) {
       throw new Error(`could not remove the database container ${container} left by a stopped`
-        + ` end-to-end run; is Docker running? Remove it with docker rm -f ${container}.`);
+        + ` end-to-end run; is Docker running, on the same engine as that run? Remove it with`
+        + ` docker rm -f ${container}.`);
     }
     fs.rmSync(RUN_LOCK, { recursive: true, force: true });
   } finally {
