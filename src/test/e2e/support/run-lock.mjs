@@ -49,11 +49,15 @@ function processIsAlive(pid) {
   }
 }
 
-/** Removes the container with this Docker id; anything that isn't one is ignored. */
+/**
+ * Removes the container with this Docker id; anything that isn't one is ignored. True once it is
+ * gone (removed, or Docker has no such container), so the caller may drop the id; false while it
+ * may still be running, and the id must be kept for the next clean-up.
+ */
 function removeContainer(id) {
-  if (/^[0-9a-f]{12,64}$/.test(id)) {
-    spawnSync('docker', ['rm', '-f', id], { stdio: 'ignore' });
-  }
+  if (!/^[0-9a-f]{12,64}$/.test(id)) return true;
+  const result = spawnSync('docker', ['rm', '-f', id], { encoding: 'utf8' });
+  return result.status === 0 || /no such container/i.test(result.stderr ?? '');
 }
 
 /** True when the run with this id holds the lock. */
@@ -67,15 +71,21 @@ export function recordContainer(runId, id) {
   fs.writeFileSync(CONTAINER, id);
 }
 
-/** Removes the container this run's launcher created, if it created one. */
+/** Removes the container this run's launcher created, if any; false if it may still exist. */
 export function removeRunDatabase() {
-  if (!EXTERNAL_DB && holdsRunLock(RUN_ID)) removeContainer(read(CONTAINER));
+  if (EXTERNAL_DB || !holdsRunLock(RUN_ID)) return true;
+  return removeContainer(read(CONTAINER));
 }
 
 function release() {
   try {
     if (!holdsRunLock(RUN_ID)) return;
-    removeRunDatabase();
+    if (!removeRunDatabase()) {
+      // Keep the lock and its container id: the next run takes it over and removes the container.
+      process.stderr.write(`could not remove the database container ${read(CONTAINER)}; the next`
+        + ` end-to-end run will try again (or: docker rm -f ${read(CONTAINER)})\n`);
+      return;
+    }
     fs.rmSync(RUN_LOCK, { recursive: true, force: true });
   } catch (error) {
     // At exit there's no one to throw to: leave the lock, and say why.
@@ -115,7 +125,11 @@ function takeOverStaleLock() {
   }
   try {
     checkStale();
-    removeContainer(read(CONTAINER));
+    const container = read(CONTAINER);
+    if (!removeContainer(container)) {
+      throw new Error(`could not remove the database container ${container} left by a stopped`
+        + ` end-to-end run; is Docker running? Remove it with docker rm -f ${container}.`);
+    }
     fs.rmSync(RUN_LOCK, { recursive: true, force: true });
   } finally {
     fs.rmSync(TAKEOVER, { recursive: true, force: true });

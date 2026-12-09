@@ -47,7 +47,9 @@ Actions workflows (Q-10). The Playwright suite
 dashboard or the API. Its launcher makes a fresh `PRINTLAB_HOME` in `target/e2e/`, never the
 real folders, and the specs wait with `expect.poll`/locators, never fixed sleeps. One run per
 checkout at a time: `target/e2e.lock` (`support/run-lock.mjs`) is held by Playwright's own
-process for the run and records the database container's id, which every clean-up removes.
+process for the run and records the database container's id, which every clean-up removes;
+the lock stays until Docker has removed that container, and a stale lock is taken over only
+while holding `target/e2e.lock.takeover`.
 
 **Coverage gate:** `coverage.line.minimum` in `pom.xml` (JaCoCo; `testdata/` and `App` are
 excluded). Never lower it to get a change through; add tests. To raise it, set it to the
