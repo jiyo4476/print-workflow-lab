@@ -52,7 +52,10 @@ test('a failed job shows its error, and Retry runs it again from the failed step
     .toHaveText('Retry queued from step split-and-index.');
   expect(question).toBe(`Retry job ${failed.id} from the step that failed?`);
   release();
-  await page.unroute(readsOfJob);
+  // 'wait' lets the held handlers continue their requests first: a plain unroute() stops
+  // intercepting at once, the held requests go on by themselves, and the handlers' continue()
+  // then fails with "Route is already handled!".
+  await page.unrouteAll({ behavior: 'wait' });
 
   // The input is still not a PDF: the job runs that step again and fails again.
   await expect.poll(async () => {
