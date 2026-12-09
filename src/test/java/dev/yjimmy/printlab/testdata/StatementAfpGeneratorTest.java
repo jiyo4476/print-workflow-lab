@@ -246,8 +246,9 @@ public class StatementAfpGeneratorTest {
                 .forEach(f -> program.writeBytes(f.data()));
 
         Set<Integer> characters = StatementAfpGenerator.characters(run);
-        // "Account:", dates and amounts are on every statement.
-        assertThat(characters).contains((int) 'A', (int) '0', (int) ':', (int) '.');
+        // "Account:", "Transaction" and the dates are on every statement, in any locale. (Not
+        // '.': amounts use the default locale's decimal separator.)
+        assertThat(characters).contains((int) 'A', (int) '0', (int) ':', (int) 'T');
         try (TrueTypeFont ttf = new TTFParser().parse(
                 new RandomAccessReadBuffer(program.toByteArray()))) {
             for (int c : characters) {
